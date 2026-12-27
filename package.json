@@ -12,6 +12,8 @@
     "test": "node --experimental-strip-types --no-warnings test/odds.test.ts",
     "house": "node --experimental-strip-types --no-warnings server/index.ts",
     "test:house": "node --experimental-strip-types --no-warnings test/house.test.ts",
+    "keys": "node --experimental-strip-types --no-warnings server/keys.ts",
+    "test:desk": "node --experimental-strip-types --no-warnings test/desk.test.ts",
     "test:chain": "node --experimental-strip-types --no-warnings test/chain.test.ts"
   },
   "devDependencies": {

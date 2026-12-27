@@ -9,7 +9,7 @@ import { pays, SOL } from '../src/odds.ts'
 import type { Coin } from '../src/feed.ts'
 
 export const STAKES = [1, 2, 5].map(n => n * SOL / 1000)
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** Places where offering this for money needs a local licence, or is not allowed at all. Used for real SOL only. */
 const CLOSED = 'US,GB,FR,NL,DE,ES,IT,BE,PT,DK,SE,PL,CZ,GR,RO,HU,CH,AT,AU,SG,TR,CN,HK,IL,CW,KP,IR,SY,CU,RU,BY,MM'
 export interface Settings { net: 'devnet' | 'mainnet'; books: Books; chain: Chain | null; gift: number; licence: string; closed: Set<string>; dayMax: number; reviewOver: number; /** seconds a connection may last, 0 for ever */ life: number; feeds?: (c: Coin) => Price }
@@ -29,7 +29,7 @@ export class House {
   onSession: (done: Promise<void>) => void = () => {}
   constructor(s: Settings) { this.s = s; this.timer = setInterval(() => { if (this.online || !s.life) this.chores() }, 15000) }
   attach(server: Server) {
-    server.on('request', (_req, res) => { if (res.headersSent) return; res.setHeader('content-type', 'application/json'); res.setHeader('cache-control', 'no-store'); res.end(JSON.stringify({ ok: true, net: this.s.net, vault: this.s.chain?.vault.address ?? null })) })
+    server.on('request', (req, res) => { if (req.url === '/api/desk') return; res.setHeader('content-type', 'application/json'); res.setHeader('cache-control', 'no-store'); res.end(JSON.stringify({ ok: true, net: this.s.net, vault: this.s.chain?.vault.address ?? null })) })
     server.on('upgrade', (req, sock, head) => this.wss.handleUpgrade(req, sock, head, ws => this.meet(ws, req)))
   }
   private chores() { this.track(this.s.books.stale().catch(e => console.error('stale', String(e).slice(0, 200)))); this.payOut() }
@@ -98,7 +98,7 @@ export class House {
         try {
           if (!UUID.test(String(d?.id)) || !Number.isSafeInteger(n) || n < SOL / 100) return no('the smallest amount is 0.01 SOL')
           if (!Chain.valid(to) || to === me.address || to === this.s.chain.vault.address) return no('that is not a wallet address')
-          const r = await this.s.books.take(me.id, d.id, n, to, this.s.dayMax, this.s.reviewOver); if ('no' in r) return no(r.no); show(r); say({ took: { n, wait: n > this.s.reviewOver } }); this.payOut()
+          const r = await this.s.books.take(me.id, d.id, n, to, this.s.dayMax, this.s.reviewOver); if ('no' in r) return no(r.no); show(r); say({ took: { n, wait: r.moves.some(m => m.kind === 'out' && m.state === 'review') } }); this.payOut()
         } finally { taking = false }
       },
       set: async d => {

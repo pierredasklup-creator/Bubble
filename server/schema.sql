@@ -22,7 +22,7 @@ create index on house.bets (player, at desc); create index bets_open on house.be
 create table house.withdrawals (
   id uuid primary key, player uuid not null references house.players, amount bigint not null check (amount > 0), address text not null,
   state text not null default 'queued' check (state in ('review','queued','sending','sent','refused')), sig text, tx text, last_valid bigint, tries int not null default 0,
-  at timestamptz not null default now(), touched_at timestamptz not null default now());
+  at timestamptz not null default now(), touched_at timestamptz not null default now(), decided_at timestamptz);
 create index on house.withdrawals (player, at desc); create index wd_open on house.withdrawals (touched_at) where state in ('queued','sending');
 alter table house.config enable row level security; alter table house.players enable row level security; alter table house.ledger enable row level security;
 alter table house.bets enable row level security; alter table house.withdrawals enable row level security;
@@ -115,14 +115,15 @@ begin perform house.guard(key); if amount <= 0 then return false; end if; perfor
   perform house.move(p, 'deposit', sig, amount); return true; end $$;
 
 create function public.h_take(key text, p uuid, id_ uuid, amount_ bigint, to_ text, day_max bigint, review_over bigint) returns jsonb language plpgsql security definer set search_path = '' as $$
-declare r house.players; begin
+declare r house.players; gone bigint; begin
   perform house.guard(key); select * into r from house.players where id = p for update;
   if exists (select 1 from house.withdrawals where id = id_) then return house.show(p); end if;
   if r.id is null or amount_ <= 0 or amount_ > r.balance then return '{"no":"you don’t have that much"}'; end if;
   if amount_ > r.balance - r.gift then return '{"no":"the welcome SOL is for playing, only what’s above it can leave"}'; end if;
-  if coalesce((select sum(amount) from house.withdrawals where player = p and state <> 'refused' and at > now() - interval '24 hours'), 0) + amount_ > day_max then return '{"no":"that’s more than can leave in one day"}'; end if;
+  gone := coalesce((select sum(amount) from house.withdrawals where player = p and state <> 'refused' and at > now() - interval '24 hours'), 0) + amount_;
+  if gone > day_max then return '{"no":"that’s more than can leave in one day"}'; end if;
   perform house.move(p, 'withdraw', id_::text, -amount_);
-  insert into house.withdrawals (id, player, amount, address, state) values (id_, p, amount_, to_, case when amount_ > review_over then 'review' else 'queued' end);
+  insert into house.withdrawals (id, player, amount, address, state) values (id_, p, amount_, to_, case when gone > review_over then 'review' else 'queued' end);
   return house.show(p);
 end $$;
 
@@ -139,6 +140,28 @@ declare w house.withdrawals; begin perform house.guard(key);
   if w.state = 'sending' and w.sig is distinct from sig_ and to_state <> 'queued' then return false; end if;
   update house.withdrawals set state = to_state, sig = sig_, tx = tx_, last_valid = valid, touched_at = now() where id = id_;
   if to_state = 'refused' then perform 1 from house.players where id = w.player for update; perform house.move(w.player, 'withdraw_back', id_::text, w.amount); end if;
+  return true; end $$;
+
+create function public.h_reviews(key text, net_ text) returns jsonb language plpgsql security definer set search_path = '' as $$
+begin perform house.guard(key); return coalesce((select jsonb_agg(jsonb_build_object('id', w.id, 'state', w.state, 'amount', w.amount, 'to', w.address, 'at', extract(epoch from w.at), 'decided', extract(epoch from w.decided_at), 'sig', w.sig, 'tries', w.tries,
+  'name', q.name, 'player', q.id, 'joined', extract(epoch from q.created_at), 'bal', q.balance,
+  'added', (select coalesce(sum(amount), 0) from house.ledger where player = q.id and kind = 'deposit'),
+  'taken', (select coalesce(sum(amount), 0) from house.withdrawals where player = q.id and state = 'sent'),
+  'bets', (select count(*) from house.bets where player = q.id and state in ('won','lost','cashed')),
+  'staked', (select coalesce(sum(stake), 0) from house.bets where player = q.id and state in ('won','lost','cashed')),
+  'paid', (select coalesce(sum(pay), 0) from house.bets where player = q.id and state in ('won','lost','cashed')),
+  'others', (select count(distinct o.player) from house.withdrawals o where o.address = w.address and o.player <> q.id)) order by w.at desc)
+  from (select o.* from house.withdrawals o join house.players p on p.id = o.player where p.net = net_ and o.state in ('review','queued','sending')
+    union all (select o.* from house.withdrawals o join house.players p on p.id = o.player where p.net = net_ and o.state in ('sent','refused') order by o.touched_at desc limit 40)) w
+  join house.players q on q.id = w.player), '[]'::jsonb); end $$;
+
+/* a person says yes or no, once */
+create function public.h_decide(key text, net_ text, id_ uuid, yes boolean) returns boolean language plpgsql security definer set search_path = '' as $$
+declare w house.withdrawals; begin perform house.guard(key);
+  select o.* into w from house.withdrawals o join house.players p on p.id = o.player where o.id = id_ and p.net = net_ for update of o;
+  if w.id is null or w.state <> 'review' or yes is null then return false; end if;
+  update house.withdrawals set state = case when yes then 'queued' else 'refused' end, decided_at = now(), touched_at = now() where id = id_;
+  if not yes then perform 1 from house.players where id = w.player for update; perform house.move(w.player, 'withdraw_back', id_::text, w.amount); end if;
   return true; end $$;
 
 create function public.h_books(key text, net_ text) returns jsonb language plpgsql security definer set search_path = '' as $$

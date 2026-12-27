@@ -8,7 +8,7 @@ const cssInPage = (): Plugin => ({
     let done = 0
     const out = html.replace(/<link rel="stylesheet"[^>]*href="\.\/([^"]+\.css)"[^>]*>/g, (tag, file) => {
       const f = ctx.bundle?.[file]; if (!f || f.type !== 'asset') return tag
-      done++; delete ctx.bundle![file]
+      done++
       return `<style>${String(f.source).replace(/url\((["']?)\.\//g, 'url($1./assets/')}</style>`
     })
     if (!done) throw new Error('css-in-page: no stylesheet found')
@@ -19,5 +19,5 @@ export default defineConfig({
   base: './',
   plugins: process.env.SINGLE ? [viteSingleFile()] : [cssInPage()],
   // The minifier dropped rules the game needs (translate next to transform, unprefixed backdrop-filter), so css ships as written.
-  build: { target: 'es2022', cssMinify: false, assetsInlineLimit: process.env.SINGLE ? 1e8 : 2048 },
+  build: { target: 'es2022', cssMinify: false, assetsInlineLimit: process.env.SINGLE ? 1e8 : 2048, rollupOptions: process.env.SINGLE ? {} : { input: ['index.html', 'desk.html'] } },
 })

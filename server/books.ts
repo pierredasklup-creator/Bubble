@@ -23,5 +23,8 @@ export class Books {
   take(p: string, id: string, amount: number, to: string, dayMax: number, reviewOver: number) { return this.call<Player | No>('h_take', { p, id_: id, amount_: amount, to_: to, day_max: dayMax, review_over: reviewOver }, 3) }
   outNext(net: string) { return this.call<Out | null>('h_out_next', { net_: net }) }
   outMark(id: string, from: string, to: string, sig: string | null, tx: string | null, valid: number | null) { return this.call<boolean>('h_out_mark', { id_: id, from_: from, to_state: to, sig_: sig, tx_: tx, valid }, 4) }
+  reviews(net: string) { return this.call<object[]>('h_reviews', { net_: net }) }
+  /** safe to repeat: only the first answer counts */
+  decide(net: string, id: string, yes: boolean) { return this.call<boolean>('h_decide', { net_: net, id_: id, yes }) }
   all(net: string) { return this.call<{ players: number; owed: number; balances: number; off: number; risk: number; leaving: number; staked: number; paid: number }>('h_books', { net_: net }) }
 }

@@ -1,0 +1,24 @@
+/** The desk against a real Postgres. usage: PG=postgres://… node --experimental-strip-types test/desk.test.ts */
+import assert from 'node:assert/strict'
+import { createHash, randomUUID as uuid } from 'node:crypto'
+import pg from 'pg'
+import { fakedb } from './fakedb.ts'
+import { Books } from '../server/books.ts'
+import { desk } from '../server/desk.ts'
+const PG = process.env.PG!, root = new pg.Pool({ connectionString: PG }), db = fakedb(PG, 8897), books = new Books('http://127.0.0.1:8897', 'x', 'testkey')
+await root.query('truncate house.withdrawals, house.bets, house.ledger, house.players')
+let paid = 0; const chain: any = { payOut: async () => { paid++ }, vaultBalance: async () => 9e9, vault: { address: 'V' } }, KEY = 'k'.repeat(40), S: any = { net: 'devnet', books, chain, dayMax: 10e9, reviewOver: 2e9 }, office = desk(S, KEY), go = (o: object, key = KEY, ip = 'a') => office('POST', `Bearer ${key}`, JSON.stringify(o), ip) as Promise<{ status: number; body: any }>
+const TO = 'GhTAEBS7yxke5gPHKD5rFFtRW3fA5SwzgXcpew14YavS', player = async (n: number) => { const id = uuid(); await books.join(createHash('sha256').update(id).digest('hex'), id, 'tiny', 'devnet', 0, true); await books.deposit(id, id, n); return id }
+const take = async (p: string, n: number, to = TO) => { const id = uuid(), r: any = await books.take(p, id, n, to, 10e9, 2e9); return { id, no: r.no, state: r.moves?.find((m: any) => m.kind === 'out')?.state } }, bal = async (p: string) => (await books.me(p)).bal
+let bad = 0; const test = async (n: string, f: () => Promise<void>) => { try { await f(); console.log('ok  ', n) } catch (e: any) { bad++; console.log('FAIL', n, String(e.stack).split('\n').slice(0, 8).join('\n  ')) } }
+await test('only the right key opens it, and guessing gets locked out', async () => {
+  for (const k of ['', 'x', KEY + 'k']) assert.equal((await go({ do: 'list' }, k, 'b')).status, 401); for (let i = 0; i < 7; i++) await go({ do: 'list' }, 'x', 'b'); assert.equal((await go({ do: 'list' }, KEY, 'b')).status, 429); assert.equal((await go({ do: 'list' })).status, 200); assert.equal((await desk(S, 'short')('POST', 'Bearer short', '{}', 'z')).status, 503); assert.equal((await desk(S, '')('POST', 'Bearer ', '{}', 'z')).status, 503)
+})
+await test('small ones pass, but cutting a large one in pieces does not help', async () => { const p = await player(20e9); assert.equal((await take(p, 1e9)).state, 'queued'); assert.equal((await take(p, 1e9)).state, 'queued'); assert.equal((await take(p, 1e7)).state, 'review'); assert.equal((await take(p, 5e9)).state, 'review'); assert.match((await take(p, 5e9)).no, /one day/) })
+await test('a yes sends it, exactly one answer counts', async () => { const p = await player(9e9), w = await take(p, 3e9); paid = 0; const r = await Promise.all([go({ do: 'yes', id: w.id }), go({ do: 'no', id: w.id }), go({ do: 'yes', id: w.id }), go({ do: 'no', id: w.id })]); assert.equal(r.filter(x => x.body.done).length, 1); assert.ok(paid); const st = (await root.query('select state, decided_at from house.withdrawals where id = $1', [w.id])).rows[0]; assert.ok(st.decided_at); assert.equal(await bal(p), st.state === 'queued' ? 6e9 : 9e9) })
+await test('a no gives the SOL back once', async () => { const p = await player(9e9), w = await take(p, 3e9); assert.equal(await bal(p), 6e9); assert.equal((await go({ do: 'no', id: w.id })).body.done, true); assert.equal(await bal(p), 9e9); assert.equal((await go({ do: 'no', id: w.id })).body.done, false); assert.equal((await go({ do: 'yes', id: w.id })).body.done, false); assert.equal(await bal(p), 9e9) })
+await test('what never needed an answer cannot be refused', async () => { const p = await player(9e9), w = await take(p, 1e9); assert.equal((await go({ do: 'no', id: w.id })).body.done, false); assert.equal(await bal(p), 8e9); assert.equal((await go({ do: 'yes', id: 'x' })).status, 400); assert.equal((await go({ do: 'yes', id: uuid() })).body.done, false) })
+await test('the facts are right, and the other network stays out', async () => { const p = await player(9e9), w = await take(p, 3e9), l = (await go({ do: 'list' })).body.list, r = l.find((x: any) => x.id === w.id); assert.equal(r.added, 9e9); assert.equal(r.bal, 6e9); assert.ok(r.others >= 1); assert.equal(await books.decide('mainnet', w.id, true), false); assert.deepEqual(await books.reviews('mainnet'), []) })
+await test('without the house key the database says nothing', async () => { for (const f of [() => new Books('http://127.0.0.1:8897', 'x', 'nope').reviews('devnet'), () => new Books('http://127.0.0.1:8897', 'x', 'nope').decide('devnet', uuid(), true)]) await assert.rejects(f) })
+await test('the books add up', async () => assert.equal((await books.all('devnet')).off, 0))
+await db.stop(); await root.end(); process.exit(bad ? 1 : 0)

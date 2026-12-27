@@ -6,6 +6,9 @@
   "functions": {
     "api/live.ts": {
       "maxDuration": 300
+    },
+    "api/desk.ts": {
+      "maxDuration": 60
     }
   },
   "headers": [
