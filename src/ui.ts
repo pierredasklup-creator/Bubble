@@ -7,6 +7,7 @@ import { showX, EDGE_ONE, EDGE_STRING, MAX_X, MIN_X } from './odds'
 import { LOGO, ICON } from './logo'
 import { clips, keep, frame, record, poster, LONG, type Clip } from './replay'
 import { add as addSol, takeOut, parse, short } from './account'
+import { HOUSE, cleanCode, niceCode } from './net'
 import * as sfx from './sound'
 import type { Bubble } from './field'
 
@@ -20,6 +21,8 @@ const P: Record<string, string> = {
 }
 const icon = (n: string) => h('span', { class: 'icon', html: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>` })
 const btn = (cls: string, on: () => void, ...kids: Kid[]) => h('button', { type: 'button', class: cls, onclick: () => { sfx.wake(); on() } }, ...kids)
+/** what the money is called: test SOL until the house runs on the real network */
+let COIN = 'test SOL'
 const STAKES = [1, 2, 5].map(n => n * SOL / 1000)
 
 export function start(app: HTMLElement) {
@@ -46,8 +49,8 @@ export function start(app: HTMLElement) {
   }
 
   /* ---------- deck ---------- */
-  let shown = me.coins
-  const refillable = () => g.mode === 'live' && me.coins < STAKES[0] && !g.tickets.some(k => k.state === 'open' && !k.who.bot)
+  let shown = me.coins, first = true
+  const refillable = () => !(HOUSE && !g.link?.me) && g.mode === 'live' && me.coins < STAKES[0] && !g.tickets.some(k => k.state === 'open' && !k.who.bot)
   let deckKey = ''
   const paint = () => {
     const dive = g.mode === 'dive', key = [g.mode, me.stake, g.dive.left, refillable(), STAKES.map(x => x <= me.coins)].join()
@@ -56,7 +59,7 @@ export function start(app: HTMLElement) {
     app.classList.toggle('diving', dive)
     if (key === deckKey) return; deckKey = key
     if (dive) deck.replaceChildren(h('div', { class: 'plate dash' }, h('div', { class: 'stat' }, h('small', {}, 'score'), h('b', { class: 'score' }, '0')), h('div', { class: 'dots', role: 'img', 'aria-label': `${g.dive.left} taps left` }, ...Array.from({ length: DIVE_TAPS }, (_, i) => h('i', { class: i < g.dive.left ? 'on' : '' }))), h('div', { class: 'stat' }, h('small', {}, 'left'), h('b', { class: 'clock' }, ''))))
-    else if (refillable()) deck.replaceChildren(h('div', { class: 'plate refill' }, h('span', {}, 'all out. it’s test money, so have some more.'), btn('btn juice', () => { me.stats.refills++; addSol(START); sfx.cash(); paint(); if (panel === 'account') render() }, `add ${sol(START)} test SOL`)))
+    else if (refillable()) deck.replaceChildren(HOUSE ? h('div', { class: 'plate refill' }, h('span', {}, 'all out.'), btn('btn juice', () => { tab = 'in'; show('account') }, 'add SOL')) : h('div', { class: 'plate refill' }, h('span', {}, 'all out. it’s test money, so have some more.'), btn('btn juice', () => { me.stats.refills++; addSol(START); sfx.cash(); paint(); if (panel === 'account') render() }, `add ${sol(START)} test SOL`)))
     else deck.replaceChildren(h('div', { class: 'plate stakes', role: 'radiogroup', 'aria-label': 'SOL per tap' }, h('span', { class: 'per' }, 'SOL per tap'), ...STAKES.map(x => { const b = btn('stake', () => { me.stake = x; save(); sfx.click(); paint() }, sol(x)); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(me.stake === x)); if (x > me.coins) b.classList.add('poor'); return b })))
   }
 
@@ -100,13 +103,13 @@ export function start(app: HTMLElement) {
     if (k.x >= 6) { const q = clips[0]; setTimeout(() => toast(`${showX(k.x)}! keep that one`, { act: ['watch replay', () => watch(q)], ms: 7000, hot: true }), 1500) } paint()
   })
   bus.on('lost', () => { check(); paint() }); bus.on('cashed', () => { check(); paint() })
-  bus.on('voided', n => toast(`the price stopped, so your ${sol(n)} SOL came back`, { ms: 5000 })); bus.on('live', () => toast('connected. this is the live price now', { hot: true, ms: 4000 })); bus.on('state', () => { deckKey = ''; paint() })
+  bus.on('voided', n => toast(`the price stopped, so your ${sol(n)} SOL came back`, { ms: 5000 })); bus.on('refused', why => { nope(why); paint() }); bus.on('cut', () => toast('the connection dropped. your open bets went on without you, your balance will show how they ended', { ms: 7000 })); bus.on('money', () => { if (first && g.link?.me) { shown = me.coins; first = false } paint() }); bus.on('live', () => toast('connected. this is the live price now', { hot: true, ms: 4000 })); bus.on('state', () => { deckKey = ''; paint() })
   bus.on('dive', n => { check(); diveDone(n) })
   const coach = () => { if (!me.strung && g.mode === 'live') { say('now try a string: drag from one bubble to the next. pop them all for a much bigger multiplier.'); setTimeout(() => { if (hint.textContent?.startsWith('now try')) say('') }, 12000) } else say('') }
   const nth = (n: number) => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')
 
   /* ---------- panels ---------- */
-  const show = (id: string) => { if (id && !panel) opener = document.activeElement as HTMLElement; panel = id; document.body.classList.toggle('open', !!id); render(); paint(); layout(); if (id) side.querySelector<HTMLElement>('.sheet')?.focus({ preventScroll: true }); else opener?.focus?.({ preventScroll: true }) }
+  const show = (id: string) => { if (id === 'account' && HOUSE) { codeOpen = false; g.link!.send({ look: 1 }) } if (id && !panel) opener = document.activeElement as HTMLElement; panel = id; document.body.classList.toggle('open', !!id); render(); paint(); layout(); if (id) side.querySelector<HTMLElement>('.sheet')?.focus({ preventScroll: true }); else opener?.focus?.({ preventScroll: true }) }
   const sheet = (title: string, ...kids: Kid[]) => side.replaceChildren(h('section', { class: 'sheet', role: 'dialog', 'aria-label': title, tabindex: '-1' }, h('header', {}, h('h2', {}, title), h('button', { type: 'button', class: 'round', 'aria-label': 'close', onclick: () => show('') }, icon('x'))), ...kids))
   const goalBar = (l: { goal: Goal }) => { const v = Math.min(l.goal.need, l.goal.have(me)); return h('div', { class: 'goal' }, h('small', {}, l.goal.text), h('div', { class: 'meter' }, h('i', { style: `width:${l.goal.need ? v / l.goal.need * 100 : 100}%` }))) }
   const render = () => {
@@ -128,16 +131,18 @@ export function start(app: HTMLElement) {
       sheet('how it works', h('ol', { class: 'steps' }, h('li', {}, h('b', {}, 'tap a bubble'), h('span', {}, 'the line is the price. if it touches your bubble, it pops and you win what it says.')), h('li', {}, h('b', {}, 'or string a few'), h('span', {}, 'drag from bubble to bubble, up to five. all of them have to pop, and the multiplier gets much bigger.')), h('li', {}, h('b', {}, 'take it early'), h('span', {}, 'once the first one on a string has popped, you can take a part of the win and leave.'))),
         h('h3', {}, 'the odds'), h('p', {}, `we work out the chance that the price touches a bubble from how fast it has been moving. multipliers are set on the careful side, and the house takes at least ${Math.round(EDGE_ONE * 100)}% off every win, ${Math.round(EDGE_STRING * 100)}% on a string. played against recorded prices, taps got back roughly 35 to 95% of what was staked, so over time the house wins. taking a string early costs another ${EDGE_STRING * 100}%.`), h('p', {}, `it’s a model, and markets can surprise it. your multiplier is fixed the moment you let go. the most anything pays is ${MAX_X}x.`),
         h('h3', {}, 'the price'), h('p', {}, g.feed.live ? `coinbase, binance and kraken, blended into one line. ${g.feed.sources(now())} of 3 connected right now.` : PREVIEW ? 'this closed preview can’t reach the exchanges, so it runs on a made-up practice current. the real site blends coinbase, binance and kraken.' : 'no exchange can be reached from here, so this is a made-up practice current.'), h('p', {}, 'if the price stops for five seconds, or this page falls asleep, open bubbles are cancelled and you get your stake back.'),
-        h('h3', {}, 'the money'), h('p', {}, `you play from the balance in your account, so every bet counts right away. for now it’s all test money: everybody starts with ${sol(START)} test SOL, and it’s worth nothing outside blubb.`))
-    } else if (panel === 'account') accountSheet()
+        h('h3', {}, 'the money'), h('p', {}, HOUSE ? `you play from the balance in your account, so every bet counts right away. bets, prices and wins are all decided on our server, never on your device. ${COIN === 'SOL' ? '' : `it’s all test money for now: everybody starts with ${sol(START)} test SOL, and it’s worth nothing.`}` : `you play from the balance in your account, so every bet counts right away. for now it’s all test money: everybody starts with ${sol(START)} test SOL, and it’s worth nothing outside blubb.`), g.link?.hello?.licence ? h('p', { class: 'quiet' }, `licence: ${g.link.hello.licence}`) : null)
+    } else if (panel === 'account') (HOUSE ? houseSheet : accountSheet)()
     else if (panel === 'me') {
-      const inp = h('input', { value: me.name, maxlength: '18', 'aria-label': 'your name', spellcheck: 'false', autocomplete: 'off' }); inp.addEventListener('change', () => { const v = inp.value.trim().replace(/\s+/g, ' '); if (v) { me.name = v; save(); paint() } inp.value = me.name }); const st = (a: string, b: string) => h('div', {}, h('b', {}, b), h('small', {}, a))
-      const lim = (n: number) => { const b = btn('', () => { me.limit = n; save(); render() }, n ? sol(n) : 'none'); b.setAttribute('aria-pressed', String(me.limit === n)); return b }
+      const inp = h('input', { value: me.name, maxlength: '18', 'aria-label': 'your name', spellcheck: 'false', autocomplete: 'off' }); inp.addEventListener('change', () => { const v = inp.value.trim().replace(/\s+/g, ' '); if (v) { me.name = v; save(); paint(); g.link?.send({ set: { name: v } }) } inp.value = me.name }); const st = (a: string, b: string) => h('div', {}, h('b', {}, b), h('small', {}, a))
+      const acc = g.link?.me, cap = acc ? acc.limit : me.limit, lim = (n: number) => { const b = btn('', () => { if (g.link) { g.link.send({ set: { limit: n } }); return } me.limit = n; save(); render() }, n ? sol(n) : 'none'); b.setAttribute('aria-pressed', String(cap === n)); return b }
+      const rest = (hours: number, text: string) => { let sure = false; const b = btn('', () => { if (!sure) { sure = true; b.textContent = 'sure?'; return } g.link!.send({ set: { break_hours: hours } }) }, text); return b }, off = acc?.break_until && acc.break_until * 1000 > Date.now() ? new Date(acc.break_until * 1000).toLocaleString() : ''
       const snd = h('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(!me.muted), onclick: () => { sfx.wake(); sfx.mute(!me.muted); save(); drawSound(); render() } }, h('span', {}, 'sound'), h('i'))
       const calm = h('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(me.calm), onclick: () => { me.calm = !me.calm; save(); render() } }, h('span', {}, 'calm mode, less shaking and sparks'), h('i'))
-      sheet('you', h('div', { class: 'card' }, pinCopy(skin(me.skin), 96, 1), h('label', {}, inp, h('small', {}, `${sol(me.coins)} test SOL`)), btn('btn juice small', () => show('account'), 'account')),
+      sheet('you', h('div', { class: 'card' }, pinCopy(skin(me.skin), 96, 1), h('label', {}, inp, h('small', {}, `${sol(me.coins)} ${COIN}`)), btn('btn juice small', () => show('account'), 'account')),
         h('div', { class: 'stats' }, st('popped', fmt(me.stats.pops)), st('highest', me.stats.best ? showX(me.stats.best) : '–'), st('best run', String(me.stats.bestStreak)), st('season', fmt(points(me.season.hits)))), clips.length ? h('h3', {}, 'last pops') : null, clips.length ? h('div', { class: 'clips' }, ...clips.map(q => { const v = poster(q); v.className = 'thumb'; return btn('clip', () => watch(q), v, h('b', {}, showX(q.k.x))) })) : null,
-        h('h3', {}, 'stop me for today when I’m down (SOL)'), h('div', { class: 'tabs' }, ...[0, 50, 100, 250].map(n => lim(n * SOL / 1000))), snd, calm, h('p', { class: 'quiet' }, 'test money. saved in this browser only.'))
+        h('h3', {}, 'stop me for today when I’m down (SOL)'), h('div', { class: 'tabs' }, ...[0, 50, 100, 250].map(n => lim(n * SOL / 1000))), acc && acc.next_limit !== null ? h('p', { class: 'quiet' }, `a looser limit (${acc.next_limit ? sol(acc.next_limit) : 'none'}) starts 24 hours after you asked for it.`) : null,
+        acc ? h('h3', {}, 'take a break') : null, acc ? off ? h('p', {}, `you’re on a break until ${off}. taking out SOL still works.`) : h('div', { class: 'tabs' }, rest(24, '1 day'), rest(168, '1 week'), rest(720, '1 month')) : null, snd, calm, h('p', { class: 'quiet' }, HOUSE ? 'looks and records are saved in this browser, your balance is kept by blubb.' : 'test money. saved in this browser only.'))
     }
   }
   let tab: 'in' | 'out' = 'in'
@@ -160,6 +165,34 @@ export function start(app: HTMLElement) {
       btn('btn wide', () => { me.coins = START; me.day.net = 0; me.moves = []; save(); done(`back to ${sol(START)} test SOL`) }, `start over with ${sol(START)}`), h('p', { class: 'quiet' }, 'you play from this balance, so a bet never waits for a transaction. it’s kept in this browser only.'))
   }
 
+  /* ---------- the account, when the house keeps the money ---------- */
+  let codeOpen = false, polling = 0
+  const copy = async (text: string, what: string) => { try { await navigator.clipboard.writeText(text); toast(`${what} copied`) } catch { toast('copying is blocked here, select it by hand') } }
+  const houseSheet = () => {
+    const l = g.link!, m = l.me, net = l.hello?.net, real = net === 'mainnet'; if (!m || !l.hello) { sheet('account', h('p', {}, 'connecting…')); return }
+    const tabs = h('div', { class: 'tabs' }, ...([['in', 'add SOL'], ['out', 'take out']] as const).map(([id, text]) => { const b = btn('', () => { tab = id; sfx.click(); render() }, text); b.setAttribute('aria-pressed', String(tab === id)); return b })), bad = h('p', { class: 'quiet bad', role: 'alert' })
+    const how = h('input', { inputmode: 'decimal', placeholder: '0.00', 'aria-label': 'how much SOL', autocomplete: 'off' }), to = h('input', { placeholder: 'solana address', 'aria-label': 'solana address', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' }), old = h('input', { placeholder: 'your login code', 'aria-label': 'login code', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false' })
+    const body: Kid[] = l.hello.shut && tab === 'in' ? [h('p', {}, 'blubb isn’t open for real SOL where you are. you can still take out what you have.')]
+      : tab === 'in' ? real && !m.adult ? [h('p', {}, 'this is gambling with real SOL. over time the house wins, so only play with what you can lose.'), btn('btn juice wide', () => l.send({ set: { adult: true } }), 'i’m 18 or older, and it’s legal where i live')]
+      : [h('div', { class: 'addr' }, h('small', {}, `your own deposit address${real ? '' : ', on solana’s test network'}`), h('code', {}, m.address ?? 'making it…'), m.address ? btn('btn wide', () => copy(m.address!, 'address'), 'copy address') : null),
+        h('p', { class: 'quiet' }, real ? 'send SOL only, no other coins. it’s in your balance about 15 seconds after it lands. any amount works.' : 'this is the test network (devnet), so never send real SOL here: it would be lost. free test SOL comes from faucet.solana.com.')]
+      : [h('label', { class: 'field' }, h('span', {}, 'how much'), h('div', {}, how, btn('btn small', () => { how.value = String(m.free / SOL) }, 'all'))), h('label', { class: 'field' }, h('span', {}, 'to'), h('div', {}, to)),
+        btn('btn juice wide', () => { const n = parse(how.value); if (!(n > 0)) { bad.textContent = 'type how much you want to take out'; sfx.nope(); return } bad.textContent = ''; l.send({ take: { id: crypto.randomUUID(), amount: n, to: to.value.trim() } }) }, 'take out'),
+        h('p', { class: 'quiet' }, `${sol(m.free)} ${COIN} can leave${m.gift ? `, the ${sol(m.gift)} you started with is only for playing` : ''}. at least 0.01, at most ${sol(l.hello.dayMax)} a day.`)]
+    const word: Record<string, string> = { review: 'being checked', queued: 'on its way', sending: 'on its way', refused: 'came back' }
+    sheet('account', h('div', { class: 'hero wal2 bal' }, h('b', {}, sol(me.coins)), h('span', {}, COIN), pinCopy(skin(me.skin), 104, 1)), tabs, ...body, bad,
+      m.moves.length ? h('h3', {}, 'in and out') : null, m.moves.length ? h('ol', { class: 'moves' }, ...m.moves.map(q => h('li', {}, h('span', {}, q.kind === 'in' ? 'added' : `to ${short(q.to)}`), h('small', {}, word[q.state] ?? ago(q.at * 1000)), h('b', { class: q.kind }, `${q.kind === 'in' ? '+' : '−'}${sol(q.n)}`)))) : null,
+      h('h3', {}, 'your login code'), h('div', { class: 'addr' }, h('small', {}, 'the only way back to this balance from another device. whoever has it can take your SOL, so keep it secret.'), h('code', { class: codeOpen ? '' : 'veiled' }, codeOpen ? niceCode(l.code) : '••••• ••••• ••••• ••••• ••••• •'), h('div', { class: 'two' }, btn('btn', () => { codeOpen = !codeOpen; render() }, codeOpen ? 'hide' : 'show'), btn('btn', () => copy(l.code, 'login code'), 'copy'))),
+      h('label', { class: 'field' }, h('span', {}, 'have a code from another device?'), h('div', {}, old, btn('btn small', () => { const c = cleanCode(old.value); if (c.length !== 26) { bad.textContent = 'a login code has 26 letters and numbers'; sfx.nope(); return } if (c !== l.code) l.login(c) }, 'log in'))), h('p', { class: 'quiet' }, 'logging in with another code leaves this account behind. save its code first.'))
+  }
+  if (g.link) {
+    const l = g.link, fresh = () => { if ((panel === 'account' || panel === 'me') && !(side.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement && document.activeElement.value)) render() }
+    l.when('hello', d => { COIN = d.net === 'mainnet' ? 'SOL' : 'test SOL'; paint() }); l.when('me', fresh); l.when('no', why => { const p = side.querySelector('.bad'); if (panel === 'account' && p) { p.textContent = why; sfx.nope() } else nope(why) })
+    l.when('came', n => { sfx.cash(); toast(`${sol(n)} ${COIN} added`, { hot: true, ms: 6000 }) }); l.when('took', d => { sfx.cash(); (document.activeElement as HTMLElement)?.blur?.(); render(); toast(d.wait ? `${sol(d.n)} ${COIN} is being checked first, that can take a while` : `${sol(d.n)} ${COIN} is on its way`, { hot: true, ms: 6000 }) })
+    l.when('badcode', () => toast('that code doesn’t belong to any account', { ms: 5000 }))
+    polling = window.setInterval(() => { if (panel === 'account' && l.up && !document.hidden) l.send({ look: 1 }) }, 5000); void polling
+  }
+
   /* ---------- big windows ---------- */
   const veil = (cls: string, ...kids: Kid[]) => { const was = document.activeElement as HTMLElement, v = h('div', { class: 'veil ' + cls }); const close = () => { v.remove(); removeEventListener('keydown', key, true); was?.focus?.() }, key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close() } }; v.append(h('div', { class: 'box', role: 'dialog', 'aria-modal': 'true', tabindex: '-1' }, h('button', { type: 'button', class: 'round close', 'aria-label': 'close', onclick: close }, icon('x')), ...kids)); v.addEventListener('pointerdown', e => { if (e.target === v) close() }); addEventListener('keydown', key, true); app.append(v); v.querySelector<HTMLElement>('.box')!.focus(); return { v, close } }
   const watch = (q: Clip) => {
@@ -179,7 +212,7 @@ export function start(app: HTMLElement) {
     shown += (me.coins - shown) * (1 - Math.exp(-Math.min(1, n - tickAt) * 10)); tickAt = n; if (Math.abs(me.coins - shown) < SOL / 1e5) shown = me.coins; const t = sol(shown); if (purse.textContent !== t) purse.textContent = t; if (panel === 'account') { const b = side.querySelector('.bal b'); if (b && b.textContent !== t) b.textContent = t }
     if (s.picked.length) { if (s.picked.some(b => !g.open(b, n))) { const left = s.picked.filter(b => g.open(b, n)); s.picked = left; if (!left.length) drop() } if (s.picked.length && (n - quote > .35 || picks !== s.picked.length)) { quote = n; picks = s.picked.length; const x = g.price4(s.picked); pill.hidden = false; pill.replaceChildren(h('b', {}, showX(x)), h('span', {}, g.mode === 'dive' ? 'points' : `wins ${sol(pays(me.stake, x))} SOL`), s.picked.length === 1 ? h('small', {}, 'let go to bet, or drag on') : h('small', {}, x >= MAX_X ? 'that’s the most it can pay' : `string of ${s.picked.length}`)) } if (s.ptr && innerWidth >= 900) { const w = pill.offsetWidth; pill.style.transform = `translate(${Math.max(8, Math.min(innerWidth - w - 8, s.ptr[0] - w / 2))}px,${Math.max(84, s.ptr[1] - 108)}px)` } }
     if (n - slowAt > .15) {
-      slowAt = n; if (g.price && g.mode === 'live' && g.feed.live && me.coin === 'sol') me.solPx = g.price; const worth = dollars(me.coins), tm = `test SOL${worth && ` · ${worth}`}`; if (testing.textContent !== tm) testing.textContent = tm
+      slowAt = n; if (g.price && g.mode === 'live' && g.feed.live && me.coin === 'sol') me.solPx = g.price; const worth = dollars(me.coins), tm = HOUSE && !g.link?.me ? 'connecting' : `${COIN}${worth && ` · ${worth}`}`; if (testing.textContent !== tm) testing.textContent = tm
       if (g.price) px.textContent = price(g.price, me.coin === 'btc' && g.mode === 'live' ? 0 : g.mode === 'dive' ? 2 : g.price < 1000 ? 3 : 0)
       const st = g.mode === 'dive' ? ['made', 'daily current'] : !g.price ? ['wait', 'connecting'] : !g.ok ? ['wait', 'waiting for price'] : g.feed.live ? ['live', `${me.coin === 'sol' ? 'solana' : 'bitcoin'} live`] : ['made', 'practice, made up']; if (src.dataset.k !== st.join()) { src.dataset.k = st.join(); src.className = 'src ' + st[0]; src.textContent = st[1] }
       if (g.mode === 'dive') { const c = deck.querySelector('.clock'), v = deck.querySelector('.score'); if (c) c.textContent = `${Math.max(0, Math.ceil(g.dive.ends - n))}s`; if (v) v.textContent = showX(g.dive.score || 0).slice(0, -1).replace(/^0\.0?$/, '0') }
@@ -191,5 +224,5 @@ export function start(app: HTMLElement) {
   taken = now(); let raf = 0; const loop = () => { tick(); raf = requestAnimationFrame(loop) }; raf = requestAnimationFrame(loop)
   setInterval(() => { if (document.hidden) g.step() }, 500)
   if (!me.met) say('the line is the price. tap a bubble. if the line touches it, it pops and you win.')
-  paint(); void raf; if (import.meta.env.DEV) Object.assign(window, { G: g, S: s, me, show, watch, clips })
+  paint(); void raf; if (import.meta.env.DEV) Object.assign(window, { bus, G: g, S: s, me, show, watch, clips })
 }

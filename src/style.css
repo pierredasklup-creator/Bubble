@@ -57,3 +57,9 @@ footer{position:absolute;inset:auto 0 0 var(--l);padding:0 14px calc(18px + var(
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01s!important;transition-duration:.01s!important}}
 /* only seen when the game's script never arrives */
 .late{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:12px;font-size:18px;opacity:0;animation:late .3s 5s forwards}.late a{color:#7dffc4;padding:10px}@keyframes late{to{opacity:1}}
+
+.addr { display: grid; gap: 10px; padding: 14px 16px; border-radius: 18px; background: #ffffff0d; border: 1px solid #ffffff1c }
+.addr small { font-size: 14px; line-height: 1.4; color: #cfc4ef }
+.addr code { font: 600 15px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; color: #fff; user-select: all }
+.addr code.veiled { user-select: none; opacity: .6 }
+.addr .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }

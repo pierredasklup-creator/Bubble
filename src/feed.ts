@@ -53,7 +53,7 @@ export const SMOOTH = 0.25
 export class LiveFeed implements Feed {
   live = true; start = wall()
   private blend = new Blender(); private speed: Speed | null = null
-  private raw = 0; private out = 0; private last = 0; private sec = 0; private dead = false; private socks = new Set<WebSocket>()
+  raw = 0; out = 0; moved = 0; private last = 0; private sec = 0; private dead = false; private socks = new Set<WebSocket>()
   coin: Coin
   constructor(coin: Coin) {
     this.coin = coin
@@ -80,10 +80,10 @@ export class LiveFeed implements Feed {
     this.out += (v - this.out) * (1 - Math.exp(-(now - this.last) / SMOOTH)); this.last = now
     if (now - this.sec >= 1) { this.speed!.second(this.out); this.sec = now - this.sec > 3 ? now : this.sec + 1 }
     this.past.push([now, this.out]); while (this.past.length > 1 && this.past[1][0] <= now - 1) this.past.shift()
-    return this.out
+    this.moved = this.out - this.past[0][1]; return this.out
   }
   private past: [number, number][] = [] // the line over the last second
-  aim() { return aimed(this.coin === 'btc' ? 'btc' : 'sol', this.out, this.raw, this.vol(), this.out - (this.past[0]?.[1] ?? this.out)) }
+  aim() { return aimed(this.coin === 'btc' ? 'btc' : 'sol', this.out, this.raw, this.vol(), this.moved) }
   vol() { return this.speed?.vol ?? 0 }
   stop() { this.dead = true; for (const w of this.socks) w.close() }
 }

@@ -14,6 +14,8 @@ export const EDGE_FAR = 0.05    // plus up to 5% more on long shots, because rar
 /** 0 up to 5x, growing to 1 at 100x. */
 const far = (p: number) => Math.min(1, Math.max(0, Math.log(1 / Math.max(p, 1e-9) / 5) / Math.log(20)))
 export const MAX_X = 200        // nothing pays more than this, bubble or string
+/** Money is counted in lamports, whole numbers only: a billion of them are one SOL. */
+export const SOL = 1e9
 export const MIN_X = 1.5          // anything likelier than that is too easy to bet on
 
 /**
@@ -171,3 +173,5 @@ export function touch(b: Shape, t0: number, p0: number, t1: number, p1: number):
   const s = (-h - Math.sqrt(disc)) / a
   return s >= 0 && s <= 1 ? s : -1
 }
+/** What a win pays, in whole lamports, rounded down. */
+export const pays = (stake: number, x: number) => Math.floor(stake * x + 1e-6)

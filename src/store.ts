@@ -6,8 +6,8 @@ export interface Save {
   day: { day: string; net: number }; limit: number; moves: Move[]; solPx: number; coin: 'sol' | 'btc'; met: boolean; strung: boolean
 }
 const KEY = 'blubb-3', OLD = 'blubb-2'
-/** Money is counted in lamports, whole numbers only: a billion of them are one SOL. */
-export const SOL = 1e9
+import { SOL } from './odds.ts'
+export { SOL }
 export const START = 8_300_000_000
 const A = ['sleepy', 'salty', 'wobbly', 'tiny', 'fizzy', 'cosmic', 'soggy', 'loud', 'shy', 'crispy', 'dizzy', 'lucky', 'grumpy', 'velvet'], B = ['noodle', 'pickle', 'otter', 'dumpling', 'kelp', 'shrimp', 'waffle', 'clam', 'pebble', 'squid', 'olive', 'turnip', 'prawn', 'puddle']
 export const anyName = () => `${A[Math.floor(Math.random() * A.length)]} ${B[Math.floor(Math.random() * B.length)]}`
@@ -39,6 +39,5 @@ export const keepBest = (hits: number[], x: number) => { hits.push(x); hits.sort
 export const fmt = (n: number) => Math.floor(n).toLocaleString('en-US')
 /** 0.001, 8.3, 12.0456. Rounded down, so it never shows more than there is. */
 export const sol = (n: number) => { const d = n < SOL / 10 ? 1e5 : 1e4; return (Math.floor(n / SOL * d + 1e-6) / d).toLocaleString('en-US', { maximumFractionDigits: 5 }) }
-/** What a win pays, in whole lamports, rounded down. */
-export const pays = (stake: number, x: number) => Math.floor(stake * x + 1e-6)
+export { pays } from './odds.ts'
 export const dollars = (n: number) => me.solPx ? `$${(n / SOL * me.solPx).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : ''

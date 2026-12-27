@@ -3,20 +3,22 @@ import { Field, SPAN, PX_PER_ROOT, type Bubble } from './field'
 import { LiveFeed, SimFeed, rng, type Coin, type Feed } from './feed'
 import { me, save, today, week, keepBest, points, pays, SOL } from './store'
 import { SKINS } from './looks'
+import { HOUSE, HouseFeed, Link, type EndMsg, type Sea } from './net'
 
 /** The private preview runs in a closed frame: no exchanges, no downloads. */
 export const PREVIEW = !!import.meta.env.VITE_PREVIEW
 export const now = () => performance.now() / 1000
-export const LOCK = 1.2          // a bubble closes this long before the line reaches it
+export const LOCK = HOUSE ? 1.5 : 1.2          // a bubble closes this long before the line reaches it
 /** How many of the bubbles are there at all, by multiplier: every low one, fewer high ones, and none that would hit the ceiling. */
 const kept = (x: number) => x >= MAX_X ? 0 : x >= 40 ? 0.02 : x >= 20 ? 0.06 : x >= 10 ? 0.2 : 1
 export const DIVE_SECS = 75, DIVE_TAPS = 12
 export interface Who { id: string; name: string; skin: string; bot: boolean }
-export interface Ticket { id: number; who: Who; legs: Bubble[]; hit: number; x: number; stake: number; state: 'open' | 'won' | 'lost' | 'cashed' | 'void'; at: number; cash: number; cashAt: number; line?: [number, number][]; mode: Mode }
+export interface Ticket { id: number; who: Who; legs: Bubble[]; hit: number; x: number; stake: number; state: 'open' | 'won' | 'lost' | 'cashed' | 'void'; at: number; cash: number; cashAt: number; line?: [number, number][]; mode: Mode; /** the house's name for it */ ref?: string; asked?: boolean }
 export type Mode = 'live' | 'dive'
-type Ev = { pop: [Bubble, Ticket | null, boolean]; won: [Ticket, number]; lost: [Ticket]; placed: [Ticket]; cashed: [Ticket, number]; voided: [number]; live: []; state: []; dive: [number] ; near: [Ticket] }
+type Ev = { pop: [Bubble, Ticket | null, boolean]; won: [Ticket, number]; lost: [Ticket]; placed: [Ticket]; cashed: [Ticket, number]; voided: [number]; live: []; state: []; dive: [number] ; near: [Ticket]; refused: [string]; money: []; cut: [] }
 
-const move = (n: number) => { me.coins += n; me.day.net += n }
+/** With a house, only its word moves money. */
+const move = (n: number) => { if (HOUSE) return; me.coins += n; me.day.net += n }
 export class Bus { private m = new Map<string, Function[]>(); on<K extends keyof Ev>(k: K, f: (...a: Ev[K]) => void) { this.m.set(k, [...(this.m.get(k) ?? []), f]) } emit<K extends keyof Ev>(k: K, ...a: Ev[K]) { for (const f of this.m.get(k) ?? []) f(...a) } }
 export const bus = new Bus()
 
@@ -28,6 +30,9 @@ export class Game {
   line: [number, number][] = []; price = 0; u = 0; tickets: Ticket[] = []; bots: Bot[] = []
   ok = true; paused = 0; waitUntil = 0; combo = 0
   dive = { left: DIVE_TAPS, score: 0, ends: 0, ranked: false }
+  /** the line to the house, if there is one */
+  link: Link | null = HOUSE ? new Link(() => ({ name: me.name, coin: me.coin })) : null
+  private books = { bal: 0, v: -1 }; private ends: EndMsg[] = []; private broke = false
   private n = 1; private quoted = 0; private last = 0; private began = 0; private r = Math.random
   view = { lo: 0, hi: 0, until: 0 }
 
@@ -38,6 +43,7 @@ export class Game {
       const nerve = r(), score = Array.from({ length: 10 }, () => tidy(1.6 + (r() ** 4) * (12 + nerve * 150) * (0.35 + gone)))
       return { id: `bot${i}`, name, bot: true, skin: SKINS[Math.floor(r() * SKINS.length)].id, nerve, next: 0, score: score.sort((a, b) => b - a) }
     })
+    if (this.link) this.talk(this.link)
     this.live(me.coin)
   }
   get you(): Who { return { id: 'you', name: me.name, skin: me.skin, bot: false } }
@@ -45,7 +51,30 @@ export class Game {
     this.feed?.stop(); this.refundOpen(); this.feed = feed; setBlend(feed.live ? MARKET[me.coin] : WAVES); this.field = new Field(seed, now()); this.line = []; this.price = 0; this.u = 0; this.tickets = []; this.began = now(); this.combo = 0; this.last = 0
     this.bots.forEach(b => b.next = now() + 3 + Math.random() * 8); bus.emit('state')
   }
-  live(coin: Coin) { this.dropSpare(); this.mode = 'live'; me.coin = coin; save(); this.reset(PREVIEW ? new SimFeed(coin, Math.random() * 1e9 | 0) : new LiveFeed(coin), Math.random() * 1e9 | 0) }
+  /** What we have: the house's number, minus bets it has not answered yet. */
+  private count(m?: { bal?: number; v?: number }) { if (m?.bal !== undefined && m.v !== undefined && m.v >= this.books.v) this.books = { bal: m.bal, v: m.v }; me.coins = Math.max(0, this.books.bal - this.tickets.reduce((a, k) => a + (k.asked && k.state === 'open' ? k.stake : 0), 0)); bus.emit('money') }
+  private talk(l: Link) {
+    me.coins = 0
+    l.when('me', m => { if (m.id !== this.who) { this.who = m.id; this.books.v = -1 } this.count(m) }); l.when('bal', m => this.count(m))
+    l.when('sea', s => { if (this.mode === 'live') this.dock(s) })
+    l.when('tick', ([t, cols]) => { const f = this.feed; if (!(f instanceof HouseFeed)) return; this.addCols(cols); f.push(t) })
+    l.when('placed', m => { const k = this.tickets.find(k => k.ref === m.id); if (k) { k.x = m.x; k.asked = false } this.count(m) })
+    l.when('refused', m => { const k = this.tickets.find(k => k.ref === m.id); if (k && k.state === 'open') { k.state = 'void'; k.at = now(); k.asked = false; k.legs.forEach(b => b.mine = false); me.stats.bets--; save() } this.count(); bus.emit('refused', m.why) })
+    l.when('end', m => { this.ends.push(m) })
+    l.when('down', () => { if (this.feed instanceof HouseFeed) this.feed.dead = true; this.broke = true; for (const e of this.ends.splice(0)) this.close(e) })
+    l.open(); document.addEventListener('visibilitychange', () => { this.hid = document.hidden ? now() : 0; if (!document.hidden && l.asleep) l.open() })
+  }
+  private who = ''; private hid = 0
+  private addCols(cols: Sea['cols']) { for (const [c, base, u, price] of cols) if (!this.field.cols.has(c)) this.field.cols.set(c, { base, u, price, rows: new Map() }) }
+  private dock(s: Sea) {
+    const lost = this.broke && this.tickets.some(k => k.state === 'open' && k.ref), f = new HouseFeed(s); this.broke = false
+    this.reset(f, s.seed); this.field.t0 = f.local(s.t0); this.field.served = true; this.addCols(s.cols)
+    // bets from before the line dropped went on without us; the balance tells how they ended
+    if (lost) { bus.emit('cut'); for (const s of [2, 20, 60]) setTimeout(() => this.link?.send({ sync: 1 }), s * 1000) }
+  }
+  live(coin: Coin) {
+if (this.link) { this.mode = 'live'; me.coin = coin; save(); this.reset(new HouseFeed({ coin, seed: 1, t0: 0, now: 0, cols: [], t: null }), 1); this.field.served = true; this.link.send({ coin }); return }
+    this.dropSpare(); this.mode = 'live'; me.coin = coin; save(); this.reset(PREVIEW ? new SimFeed(coin, Math.random() * 1e9 | 0) : new LiveFeed(coin), Math.random() * 1e9 | 0) }
   private spare: LiveFeed | null = null
   private dropSpare() { this.spare?.stop(); this.spare = null }
   startDive() {
@@ -64,6 +93,7 @@ export class Game {
   }
   /** Real tickets on a line that stopped: everybody gets their stake back. */
   private refundOpen() {
+    if (this.link) { for (const k of this.tickets) if (k.state === 'open' && (k.who.bot || k.mode === 'dive')) { k.state = 'void'; k.at = now() } return }
     let back = 0
     for (const t of this.tickets) if (t.state === 'open') { t.state = 'void'; t.at = now(); if (!t.who.bot && t.mode === 'live') { back += t.stake; move(t.stake) } }
     if (back) { save(); bus.emit('voided', back) }
@@ -71,6 +101,8 @@ export class Game {
 
   step() {
     const t = now(), f = this.feed
+    if (f instanceof HouseFeed) { this.follow(t, f); return }
+    for (const e of this.ends.splice(0)) this.close(e)
     if (this.mode === 'live' && f.live && !f.ready(t) && t - this.began > 5) {
       // too slow to connect: play on a practice current, but keep trying, and go live as soon as we can
       const spare = f as LiveFeed; this.feed = new SimFeed(me.coin, 1); this.reset(new SimFeed(me.coin, Math.random() * 1e9 | 0), Math.random() * 1e9 | 0); this.spare = spare; return
@@ -95,6 +127,34 @@ export class Game {
     this.runBots(t)
     if (this.mode === 'dive' && (t > this.dive.ends || !this.dive.left) && !this.tickets.some(k => k.state === 'open' && !k.who.bot)) this.endDive()
   }
+  /** Live with a house: walk along the corners it sent, and settle exactly what it settled. */
+  private follow(t: number, f: HouseFeed) {
+    const l = this.link!, busy = this.tickets.some(k => k.state === 'open' && !k.who.bot)
+    if (l.up && !busy && (l.left < 45 || (this.hid && t - this.hid > 120))) { if (this.hid) l.sleep(); else l.open() }
+    for (const c of f.due(t)) {
+      if (!c) { this.last = 0; continue }
+      const was = this.line.at(-1); this.line.push(c); if (this.line.length > 9000) this.line.splice(0, 3000)
+      if (was && this.last) this.settle(was[0], was[1], c[0], c[1]); this.last = c[0]
+    }
+    for (const e of this.ends.filter(e => f.local(e.at) <= t || !f.ok())) { this.ends.splice(this.ends.indexOf(e), 1); this.close(e) }
+    const ok = f.ok(); if (ok !== this.ok) { this.ok = ok; if (!ok) this.refundOpen(); bus.emit('state') }
+    if (!f.ready() || !ok) return
+    this.price = f.read(t); const want = f.vol() / PX_PER_ROOT; if (!want) return
+    if (!this.u || Math.abs(Math.log(want / this.u)) > 0.22) this.u = want
+    if (this.view.until) this.field.fill(t, Math.max(this.view.until, t + 14), this.price, this.view.lo, this.view.hi, this.u)
+    if (t - this.quoted > 0.2) { this.quoted = t; this.quote(t) }
+    this.runBots(t)
+  }
+  private close(e: EndMsg) {
+    const k = this.tickets.find(k => k.ref === e.id)
+    if (k && k.state === 'open') {
+      k.asked = false; k.at = now()
+      if (e.how === 'won') { k.hit = k.legs.length; this.won(k, e.pay) }
+      else if (e.how === 'lost') this.lost(k)
+      else { k.state = e.how === 'void' ? 'void' : 'cashed'; k.legs.forEach(b => b.mine = false); if (e.how === 'void') bus.emit('voided', k.stake); else { me.stats.won += e.pay; save(); bus.emit('cashed', k, e.pay) } }
+    }
+    this.count(e)
+  }
   private quote(t: number) {
     const aim = this.feed.aim()
     const taken = new Set(this.tickets.flatMap(k => k.state === 'open' ? k.legs : []))
@@ -114,8 +174,10 @@ export class Game {
   /** Why a bet can't be placed, or an empty string. */
   why(stake: number) {
     if (this.mode === 'dive') return this.dive.left > 0 ? '' : 'no taps left in this dive'
+    if (this.link && !this.link.up) return 'one moment, connecting'
+    if (this.link && this.link.me?.break_until && this.link.me.break_until * 1000 > Date.now()) return 'you’re on a break'
     if (stake > me.coins) return 'not enough left for that'
-    if (me.limit && me.day.net - stake < -me.limit) return 'that would pass your limit for today'
+    if (!this.link && me.limit && me.day.net - stake < -me.limit) return 'that would pass your limit for today'
     return ''
   }
   place(legs: Bubble[], stake: number): Ticket | null {
@@ -126,10 +188,12 @@ export class Game {
     else { move(-stake); me.stats.staked += stake }
     me.stats.bets++; legs.forEach(b => b.mine = true)
     const k: Ticket = { id: this.n++, who: this.you, legs, hit: 0, x, stake: dive ? 0 : stake, state: 'open', at: now(), cash: 0, cashAt: 0, mode: this.mode }
-    this.tickets.push(k); save(); bus.emit('placed', k); return k
+    if (this.link && !dive) { k.ref = crypto.randomUUID(); k.asked = true; if (!this.link.send({ bet: { id: k.ref, coin: me.coin, stake, x, legs: legs.map(b => [b.col, b.row]) } })) { legs.forEach(b => b.mine = false); return null } }
+    this.tickets.push(k); if (k.ref) this.count(); save(); bus.emit('placed', k); return k
   }
   cashOut(k: Ticket) {
     if (k.state !== 'open' || !k.cash || k.mode !== 'live' || !this.ok) return
+    if (k.ref) { this.link!.send({ cash: { id: k.ref, want: k.cash } }); return }
     k.state = 'cashed'; k.at = now(); k.legs.forEach(b => b.mine = false)
     move(k.cash); me.stats.won += k.cash; save(); bus.emit('cashed', k, k.cash)
   }
@@ -147,9 +211,13 @@ export class Game {
     for (const k of this.tickets) {
       if (k.state !== 'open' || !k.legs.includes(b)) continue
       k.hit++; if (k.who.bot) crowd = true; else mine = k
-      if (k.hit < k.legs.length) continue
-      k.state = 'won'; k.at = b.at
-      const pay = pays(k.stake, k.x)
+      if (k.hit < k.legs.length || k.ref) continue
+      k.at = b.at; this.won(k, pays(k.stake, k.x))
+    }
+    bus.emit('pop', b, mine, crowd)
+  }
+  private won(k: Ticket, pay: number) {
+      k.state = 'won'
       if (k.who.bot) { const bot = this.bots.find(x => x.id === k.who.id)!; if (this.mode === 'live') keepBest(bot.score, k.x) }
       else {
         const s = me.stats; s.pops += k.legs.length; s.streak++; s.bestStreak = Math.max(s.bestStreak, s.streak); s.best = Math.max(s.best, k.x)
@@ -157,18 +225,17 @@ export class Game {
         this.combo = s.streak
         if (k.mode === 'dive') this.dive.score += k.x
         else { move(pay); s.won += pay; keepBest(me.season.hits, k.x) }
-        k.line = this.line.filter(q => q[0] > b.at - 14); save()
+        k.line = this.line.filter(q => q[0] > k.at - 14); save()
       }
       bus.emit('won', k, pay)
-    }
-    bus.emit('pop', b, mine, crowd)
   }
   private missed(b: Bubble) {
-    for (const k of this.tickets) if (k.state === 'open' && k.legs.includes(b)) {
+    for (const k of this.tickets) if (k.state === 'open' && !k.ref && k.legs.includes(b)) this.lost(k)
+  }
+  private lost(k: Ticket) {
       k.state = 'lost'; k.at = now()
       if (!k.who.bot) { me.stats.streak = 0; this.combo = 0; k.legs.forEach(l => { if (!l.gone) l.mine = false }); save() }
       bus.emit('lost', k)
-    }
   }
   private runBots(t: number) {
     if (this.mode !== 'live') return
