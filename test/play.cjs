@@ -55,7 +55,7 @@ const url = process.argv[2], shots = process.argv[3]
       const g = await open(1280, 800); const r = await g.evaluate(() => { const b = [...G.field.all()].filter(b => G.open(b)); me.limit = 50e6; me.day.net = -46e6; const a = G.place([b[0]], 5e6); me.limit = 0; me.coins = 4e6; const c = G.place([b[1]], 5e6); return [a, c, me.coins] }); assert.deepEqual(r, [null, null, 4e6])
     },
     async 'the daily dive is the same for everybody'() {
-      const see = async (w, h) => { const g = await open(w, h); return g.evaluate(async () => { G.startDive(); const t0 = G.field.t0; for (let i = 0; i < 80; i++) await new Promise(r => setTimeout(r, 50)); const s = G.feed; return JSON.stringify([...G.field.all()].filter(b => b.col < 4 && Math.abs(b.row) < 3).sort((a, b) => a.id < b.id ? -1 : 1).map(b => [b.id, +(b.t - t0).toFixed(3), +b.p.toFixed(5)])) }) }
+      const see = async (w, h) => { const g = await open(w, h); return g.evaluate(async () => { G.startDive(); const t0 = G.field.t0; const seen = new Map(); for (let i = 0; i < 80; i++) { for (const b of G.field.all()) if (!seen.has(b.id)) seen.set(b.id, b); await new Promise(r => setTimeout(r, 50)) } return JSON.stringify([...seen.values()].filter(b => b.col < 4 && Math.abs(b.row) < 3).sort((a, b) => a.id < b.id ? -1 : 1).map(b => [b.id, +(b.t - t0).toFixed(3), +b.p.toFixed(5)])) }) }
       const [a, b2] = await Promise.all([see(1280, 800), see(390, 844)]); assert.ok(JSON.parse(a).length >= 3); assert.equal(a, b2)
     },
   }

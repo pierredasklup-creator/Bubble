@@ -24,7 +24,7 @@ export function settings(env: Record<string, string | undefined>, life = 0): Set
 
 export class House {
   private s: Settings; private engines = new Map<Coin, Engine>(); private joins = new Map<string, number[]>(); private room = { at: 0, left: 0 }; private pending = new Set<Promise<unknown>>()
-  private wss = new WebSocketServer({ noServer: true, maxPayload: 4096 }); private closing = false; private timer: ReturnType<typeof setInterval>; private online = 0
+  private wss = new WebSocketServer({ noServer: true, maxPayload: 4096 }); private closing = false; private timer: ReturnType<typeof setInterval>; private online = 0; private lines = new Map<string, number>()
   /** lets a host that stops idle programs know that a player still has bets running */
   onSession: (done: Promise<void>) => void = () => {}
   constructor(s: Settings) { this.s = s; this.timer = setInterval(() => { if (this.online || !s.life) this.chores() }, 15000) }
@@ -47,6 +47,8 @@ export class House {
     const head = (k: string) => String(req.headers[k] ?? '').split(',')[0].trim(), ip = head('x-real-ip') || head('x-forwarded-for') || req.socket.remoteAddress || '', land = head('x-vercel-ip-country') || head('cf-ipcountry')
     const real = this.s.net === 'mainnet', shut = real && (!land || this.s.closed.has(land)), until = this.s.life ? clock() + this.s.life : Infinity
     const mine = new Map<string, Engine>(), refs = new Map<string, string>(); let me: Player | null = null, eng: Engine | null = null, coin: Coin = 'sol', joining = false, looked = 0, spent = 0, since = clock(), taking = false, gone = false, free = () => {}
+    // one address gets 40 lines, and who says nothing for 15 seconds is hung up on
+    const open = this.lines.get(ip) ?? 0; if (open >= 40) { ws.on('error', () => {}); ws.close(1013); return } this.lines.set(ip, open + 1); const mute = setTimeout(() => { if (!me && !joining) ws.terminate() }, 15000)
     this.online++; this.onSession(new Promise<void>(r => { free = r }))
     const say = (m: object) => { if (ws.readyState === 1) ws.send(JSON.stringify(m)) }, no = (why: string) => say({ no: why })
     const maybeFree = () => { if (gone && !mine.size) void Promise.allSettled([...this.pending]).then(() => free()) }
@@ -117,7 +119,7 @@ export class House {
       for (const k of Object.keys(m).slice(0, 1)) if (Object.hasOwn(work, k)) try { await work[k](m[k]) } catch (e) { console.error(k, String(e).slice(0, 200)); joining = false; if (k === 'hi') ws.close(1013); else no('something went wrong on our side, try again') }
     })
     const beat = setInterval(() => { if (clock() > until) ws.close(1012); else ws.ping() }, 5000)
-    ws.on('error', () => {}); ws.on('close', () => { gone = true; this.online--; clearInterval(beat); eng?.listeners.delete(onTick); maybeFree() })
+    ws.on('error', () => {}); ws.on('close', () => { gone = true; this.online--; clearTimeout(mute); const n = (this.lines.get(ip) ?? 1) - 1; if (n) this.lines.set(ip, n); else this.lines.delete(ip); clearInterval(beat); eng?.listeners.delete(onTick); maybeFree() })
   }
   /** Writes down how a bet ended, however long that takes. Safe to repeat. */
   private async settle(id: string, how: End, pay: number) { for (let n = 0; ; n++) try { return await this.s.books.end(id, how, pay) } catch (e) { console.error('end', id, how, pay, String(e).slice(0, 120)); if (n > 20) throw e; await new Promise(r => setTimeout(r, 5000)) } }
