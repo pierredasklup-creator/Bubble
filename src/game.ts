@@ -1,4 +1,4 @@
-import { setBlend, MARKET, WAVES, likely, likelyAll, ladder, payOne, payString, nearby, touch, EDGE_STRING, MAX_X, MIN_X, tidy } from './odds'
+import { setBlend, MARKET, WAVES, likely, likelyAll, ladder, payOne, payString, touch, EDGE_STRING, MAX_X, MIN_X, tidy } from './odds'
 import { Field, SPAN, PX_PER_ROOT, type Bubble } from './field'
 import { LiveFeed, SimFeed, rng, type Coin, type Feed } from './feed'
 import { me, save, today, week, keepBest, points, pays, SOL } from './store'
@@ -9,7 +9,7 @@ export const PREVIEW = !!import.meta.env.VITE_PREVIEW
 export const now = () => performance.now() / 1000
 export const LOCK = 1.2          // a bubble closes this long before the line reaches it
 /** How many of the bubbles are there at all, by multiplier: every low one, fewer high ones, and none that would hit the ceiling. */
-const kept = (x: number) => x >= MAX_X ? 0 : x >= 40 ? 0.02 : x >= 20 ? 0.05 : x >= 10 ? 0.14 : 1
+const kept = (x: number) => x >= MAX_X ? 0 : x >= 40 ? 0.02 : x >= 20 ? 0.06 : x >= 10 ? 0.2 : 1
 export const DIVE_SECS = 75, DIVE_TAPS = 12
 export interface Who { id: string; name: string; skin: string; bot: boolean }
 export interface Ticket { id: number; who: Who; legs: Bubble[]; hit: number; x: number; stake: number; state: 'open' | 'won' | 'lost' | 'cashed' | 'void'; at: number; cash: number; cashAt: number; line?: [number, number][]; mode: Mode }
@@ -110,7 +110,7 @@ export class Game {
   /** At the ceiling a bubble would pay less than its odds deserve, so it can't be tapped. */
   open(b: Bubble, t = now()) { return this.ok && !b.gone && !b.asleep && b.x >= MIN_X && b.x < MAX_X && b.t - b.rt - t > LOCK && (this.mode === 'live' || b.t + b.rt < this.dive.ends) }
   /** Always worked out fresh, so a multiplier that is a moment old can't be picked off. */
-  price4(legs: Bubble[]) { const t = now(), aim = this.feed.aim(); return legs.length === 1 ? payOne(likely(legs[0], t, aim)) : payString(likelyAll(legs, t, aim), nearby(legs.map(b => likely(b, t, aim)))) }
+  price4(legs: Bubble[]) { const t = now(), aim = this.feed.aim(); return legs.length === 1 ? payOne(likely(legs[0], t, aim)) : payString(likelyAll(legs, t, aim)) }
   /** Why a bet can't be placed, or an empty string. */
   why(stake: number) {
     if (this.mode === 'dive') return this.dive.left > 0 ? '' : 'no taps left in this dive'

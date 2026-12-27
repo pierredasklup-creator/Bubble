@@ -2,7 +2,7 @@ import type { Shape } from './odds'
 /** An endless sea of bubbles. Each spot is decided by a seed, so everybody with the same seed sees the same sea. */
 /** Zoom: how many pixels a typical one-second move covers. Higher means smaller bubbles in price, so fewer pops and fewer long shots. */
 export const PX_PER_ROOT = 38
-export const PPS = 30, CELL = 84, SPAN = CELL / PPS
+export const PPS = 30, CELL = 70, SPAN = CELL / PPS
 export interface Bubble extends Shape {
   id: string; col: number; row: number; r: number; u: number; seed: number
   x: number; chance: number; gone: 0 | 1 | 2; at: number; mine: boolean; hot: number; born: number; /** a long shot we leave out, unless the price comes closer */ asleep: boolean; show: number
@@ -37,10 +37,10 @@ export class Field {
   }
   private make(c: number, row: number, col: Col, now: number, price: number): Bubble | null {
     const h = (n: number) => hash(this.seed, c, row, n)
-    if (h(0) < 0.62) return null // room to breathe
+    if (h(0) < 0.14) return null // room to breathe
     // big ones close to the price, small ones far out: plenty of low multipliers, fewer high ones
     const away = this.anchor ? h(1) * 5 : Math.abs(col.base + (row + 0.5) * CELL * col.u - price) / (CELL * col.u) + h(1) - 0.5
-    const r = away < 1.6 ? 22 + h(2) * 4 : away < 2.7 ? 20 + h(2) * 4 : 19 + h(2) * 3
+    const r = away < 1.6 ? 29 + h(2) * 3 : away < 2.7 ? 27 + h(2) * 4 : 24 + h(2) * 4
     const jx = (h(3) - 0.5) * 2 * (CELL / 2 - r - 1), jy = (h(4) - 0.5) * 2 * (CELL / 2 - r - 1)
     return {
       id: `${c}:${row}`, col: c, row, r, u: col.u, seed: h(5), born: now, hot: 0,

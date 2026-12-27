@@ -2,7 +2,7 @@
 // usage: node --experimental-strip-types test/replay.ts prices.jsonl
 import { readFileSync } from 'node:fs'
 import { Blender, Speed, SMOOTH, rng } from '../src/feed.ts'
-import { chance, touch, payOne, payString, nearby, likely, likelyAll, MARKET, MIN_X, aimed, setBlend, type Shape, type Blend } from '../src/odds.ts'
+import { chance, touch, payOne, payString, likely, likelyAll, MARKET, MIN_X, aimed, setBlend, type Shape, type Blend } from '../src/odds.ts'
 import { PX_PER_ROOT } from '../src/field.ts'
 const rows = readFileSync(process.argv[2], 'utf8').trim().split('\n').map(l => JSON.parse(l)).filter(r => r[1] !== 'open' && r[1] !== 'close')
 const DT = 0.05
@@ -22,7 +22,7 @@ for (const [coin, rel] of [['SOL', 4e-5], ['BTC', 2.5e-5]] as const) {
   for (const [name, blend, lead] of tries) {
     setBlend(blend); const r = rng(7), bins: Record<string, [number, number, number, number]> = {}, peek = [0, 0]
     for (let k = 1200; k < line.length - 25 / DT; k += 10) for (let q = 0; q < 6; q++) {
-      const u = vol[k] / PX_PER_ROOT, rad = 19 + r() * 7, wait = 2 + r() * 20, now = k * DT
+      const u = vol[k] / PX_PER_ROOT, rad = 24 + r() * 8, wait = 2 + r() * 20, now = k * DT
       const b: Shape = { t: now + wait + rad / 30, p: line[k] + (r() - 0.5) * 600 * u, rt: rad / 30, rp: rad * u }
       const gap = lead0(raw[k] - line[k], vol[k]), c = lead ? likely(b, now, aim(k)) : chance(b, now, line[k], vol[k]), x = payOne(c); if (x < MIN_X) continue
       let hit = false
@@ -36,8 +36,8 @@ for (const [coin, rel] of [['SOL', 4e-5], ['BTC', 2.5e-5]] as const) {
     let n = 0, back = 0, won = 0
     for (let k = 1200; k < line.length - 25 / DT; k += Math.ceil(line.length / 900)) {
       const u = vol[k] / PX_PER_ROOT, now = k * DT, at = aim(k)
-      const legs: Shape[] = [3, 7].map(w => { const rad = 22 + r() * 4; return { t: now + w + r() + rad / 30, p: line[k] + (r() - 0.5) * 90 * u, rt: rad / 30, rp: rad * u } })
-      const x = payString(likelyAll(legs, now, at), nearby(legs.map(b => likely(b, now, at)))); if (x < MIN_X) continue
+      const legs: Shape[] = [3, 7].map(w => { const rad = 29 + r() * 3; return { t: now + w + r() + rad / 30, p: line[k] + (r() - 0.5) * 90 * u, rt: rad / 30, rp: rad * u } })
+      const x = payString(likelyAll(legs, now, at)); if (x < MIN_X) continue
       const all = legs.every(b => { for (let j = Math.floor((b.t - b.rt) / DT); j * DT < b.t + b.rt && j + 1 < line.length; j++) if (touch(b, j * DT, line[j], (j + 1) * DT, line[j + 1]) >= 0) return true; return false })
       n++; if (all) { won++; back += x }
     }
