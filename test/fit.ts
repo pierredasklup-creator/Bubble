@@ -2,7 +2,7 @@
 // usage: node --experimental-strip-types test/fit.ts prices.jsonl
 import { readFileSync } from 'node:fs'
 import { Blender, Speed, SMOOTH, rng } from '../src/feed.ts'
-import { chance, touch, setBlend, aimed, type Shape } from '../src/odds.ts'
+import { likely, touch, setBlend, aimed, type Shape } from '../src/odds.ts'
 import { PX_PER_ROOT } from '../src/field.ts'
 const rows = readFileSync(process.argv[2], 'utf8').trim().split('\n').map(l => JSON.parse(l)).filter(r => r[1] !== 'open' && r[1] !== 'close'), DT = 0.05
 const M = [[0.1, 0.05], [0.4, 0.15], [0.8, 0.3], [1.3, 0.5], [2.2, 0.9], [5, 1.5]] as const, data: Record<string, { c: number[]; hit: boolean }[]> = {}
@@ -12,8 +12,8 @@ for (const [coin, rel] of [['SOL', 4e-5], ['BTC', 2.5e-5]] as const) {
   for (let k = 0; k * DT < end; k++) { const t = k * DT; while (i < px.length && px[i][0] / 1000 - t0 <= t) { bl.push(px[i][1], px[i][3], t); i++ } const v = bl.read(t); if (!out) { out = v; sp = new Speed(v, rel) } out += (v - out) * (1 - Math.exp(-DT / SMOOTH)); if (k % 20 === 0) sp.second(out); line.push(out); raw.push(v); vol.push(sp.vol) }
   const r = rng(11), d = data[coin] = [] as { c: number[]; hit: boolean }[]
   for (let k = 1600; k < line.length - 25 / DT; k += 20) for (let q = 0; q < 5; q++) {
-    const u = vol[k] / PX_PER_ROOT, rad = 22 + r() * 18, now = k * DT, b: Shape = { t: now + 2 + r() * 20 + rad / 30, p: line[k] + (r() - .5) * 700 * u, rt: rad / 30, rp: rad * u }
-    const c = M.map(m => { setBlend([[m[0], m[1], 1]]); return chance(b, now, ...aimed(line[k], raw[k], vol[k])) }); let hit = false
+    const u = vol[k] / PX_PER_ROOT, rad = 19 + r() * 7, now = k * DT, b: Shape = { t: now + 2 + r() * 20 + rad / 30, p: line[k] + (r() - .5) * 700 * u, rt: rad / 30, rp: rad * u }
+    const c = M.map(m => { setBlend([[m[0], m[1], 1]]); return likely(b, now, aimed(coin === 'SOL' ? 'sol' : 'btc', line[k], raw[k], vol[k], line[k] - line[k - 20])) }); let hit = false
     for (let j = Math.floor((b.t - b.rt) / DT); j * DT < b.t + b.rt && j + 1 < line.length; j++) if (touch(b, j * DT, line[j], (j + 1) * DT, line[j + 1]) >= 0) { hit = true; break }
     d.push({ c, hit })
   }

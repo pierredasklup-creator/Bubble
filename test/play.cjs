@@ -56,7 +56,7 @@ const url = process.argv[2], shots = process.argv[3]
     },
     async 'the daily dive is the same for everybody'() {
       const see = async (w, h) => { const g = await open(w, h); return g.evaluate(async () => { G.startDive(); const t0 = G.field.t0; for (let i = 0; i < 80; i++) await new Promise(r => setTimeout(r, 50)); const s = G.feed; return JSON.stringify([...G.field.all()].filter(b => b.col < 4 && Math.abs(b.row) < 3).sort((a, b) => a.id < b.id ? -1 : 1).map(b => [b.id, +(b.t - t0).toFixed(3), +b.p.toFixed(5)])) }) }
-      const [a, b2] = await Promise.all([see(1280, 800), see(390, 844)]); assert.ok(a.length > 200); assert.equal(a, b2)
+      const [a, b2] = await Promise.all([see(1280, 800), see(390, 844)]); assert.ok(JSON.parse(a).length >= 3); assert.equal(a, b2)
     },
   }
   const only = process.argv[4]; let bad = 0

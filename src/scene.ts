@@ -4,7 +4,7 @@ import { Game, now, bus, type Ticket } from './game'
 import { me, sol } from './store'
 import { skin, trail, type Skin } from './looks'
 import { drawPin, pinPic } from './pin'
-import { showX, MAX_X } from './odds'
+import { showX, MAX_X, MIN_X } from './odds'
 import * as sfx from './sound'
 
 interface Bit { x: number; y: number; vx: number; vy: number; born: number; life: number; size: number; color: string; kind: string; spin: number }
@@ -79,7 +79,7 @@ export class Scene {
       if (x < -80 || x > this.w + 90 || y < -90 || y > this.h + 90 || b.gone === 1) continue
       let alpha = 1, sc = 1; const t0 = b.t - b.rt - n
       if (b.gone === 2) { const a = n - b.at; alpha = Math.max(0, .42 - a * .16); y -= a * a * 5 }
-      else if (!g.open(b, n) && !b.mine) alpha = b.x && b.x < 1.05 ? .5 : .55
+      else if (!g.open(b, n) && !b.mine) alpha = b.x && b.x < MIN_X ? .3 : .55
       const edge = Math.min(1, Math.max(0, (this.w + 30 - x) / 120)); alpha *= edge; const up = b.asleep ? 0 : 1; b.show = b.show < 0 && b.x ? up : b.show + (up - b.show) * Math.min(1, dt * 4); alpha *= Math.max(0, b.show); if (alpha <= .01) continue
       const sel = this.picked.includes(b), hv = this.hover === b && !b.gone && g.open(b, n); b.hot += (((sel ? 1 : hv ? .55 : 0)) - b.hot) * Math.min(1, dt * 14); sc += b.hot * .07
       if (b.mine && !b.gone) { const d = Math.abs(y - y0) / 80; if (t0 < 2.2) { danger = Math.max(danger, 1 - Math.min(1, d * .6)); sc += Math.sin(n * 14) * .02 } }
@@ -101,14 +101,14 @@ export class Scene {
     c.textAlign = 'center'; c.textBaseline = 'middle'
     for (const [b, x, y, a] of labels) {
       const can = g.open(b, n), k = b.mine ? g.tickets.find(k => k.state === 'open' && !k.who.bot && k.legs.includes(b)) : null
-      const text = b.mine && k ? (k.legs.length > 1 ? (k.legs.at(-1) === b ? showX(k.x) : `${k.legs.indexOf(b) + 1}`) : showX(k.x)) : b.x >= 1.05 ? showX(b.x) : ''; if (!text) continue
-      const i = tier(b.x), f = Math.min(b.r * this.z * (text.length > 5 ? .46 : text.length > 4 ? .54 : .62), 24); c.globalAlpha = Math.min(1, a) * (can || b.mine ? 1 : .6)
+      const text = b.mine && k ? (k.legs.length > 1 ? (k.legs.at(-1) === b ? showX(k.x) : `${k.legs.indexOf(b) + 1}`) : showX(k.x)) : b.x >= MIN_X ? showX(b.x) : ''; if (!text) continue
+      const i = tier(b.x), f = Math.max(11, Math.min(b.r * this.z * (text.length > 5 ? .46 : text.length > 4 ? .54 : .62), 24)); c.globalAlpha = Math.min(1, a) * (can || b.mine ? 1 : .6)
       c.font = `${i > 2 || b.mine ? 800 : 720} ${f}px ${FONT}`; c.fillStyle = b.mine || this.picked.includes(b) ? '#ffffff' : INK[i]; c.shadowColor = '#0a0420'; c.shadowBlur = 7; c.fillText(text, x, y + 1)
     }
     c.shadowBlur = 0; c.globalAlpha = 1
     // the crowd sits on the bubbles it bet on
     const seats = new Map<Bubble, number>()
-    for (const k of g.tickets) if (k.who.bot) { const b = k.legs[0]; if (k.state !== 'open' || b.gone) continue; const s = seats.get(b) ?? 0; seats.set(b, s + 1); const x = this.X(b.t, n) + b.r * this.z * .72 + s * 13, y = this.Y(b.p) + b.r * this.z * .72; if (x > this.w + 20) continue; const p = pinPic(skin(k.who.skin), 34), e = Math.min(1, (n - k.at) * 4), z = 34 * (e < 1 ? 1.4 * e - .4 * e * e : 1); c.drawImage(p, x - z / 2, y - z / 2 + Math.sin(n * 3 + k.id) * 1.5, z, z) }
+    for (const k of g.tickets) if (k.who.bot) { const b = k.legs[0]; if (k.state !== 'open' || b.gone) continue; const s = seats.get(b) ?? 0; seats.set(b, s + 1); const x = this.X(b.t, n) + b.r * this.z * .85 + s * 10, y = this.Y(b.p) + b.r * this.z * .85; if (x > this.w + 20) continue; const p = pinPic(skin(k.who.skin), 34), e = Math.min(1, (n - k.at) * 4), z = 24 * (e < 1 ? 1.4 * e - .4 * e * e : 1); c.drawImage(p, x - z / 2, y - z / 2 + Math.sin(n * 3 + k.id) * 1.5, z, z) }
     this.trail(n, y0)
     if (near) { const x = this.X(near.t, n) - this.head, y = this.Y(near.p) - y0, l = Math.hypot(x, y) || 1; this.look[0] += (x / l - this.look[0]) * dt * 6; this.look[1] += (y / l - this.look[1]) * dt * 6 } else { this.look[0] += (.8 - this.look[0]) * dt * 3; this.look[1] *= 1 - dt * 3 }
     this.fear += (danger - this.fear) * Math.min(1, dt * 6); const L = g.line, back = L[Math.max(0, L.length - 14)]; const slope = back ? (this.Y(g.price) - this.Y(back[1])) / 60 : 0; this.tilt += (Math.max(-.5, Math.min(.5, slope)) - this.tilt) * Math.min(1, dt * 8)

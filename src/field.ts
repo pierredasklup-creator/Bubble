@@ -37,10 +37,10 @@ export class Field {
   }
   private make(c: number, row: number, col: Col, now: number, price: number): Bubble | null {
     const h = (n: number) => hash(this.seed, c, row, n)
-    if (h(0) < 0.13) return null
+    if (h(0) < 0.62) return null // room to breathe
     // big ones close to the price, small ones far out: plenty of low multipliers, fewer high ones
     const away = this.anchor ? h(1) * 5 : Math.abs(col.base + (row + 0.5) * CELL * col.u - price) / (CELL * col.u) + h(1) - 0.5
-    const r = away < 1.6 ? 34 + h(2) * 6 : away < 2.7 ? 28 + h(2) * 6 : 22 + h(2) * 5
+    const r = away < 1.6 ? 22 + h(2) * 4 : away < 2.7 ? 20 + h(2) * 4 : 19 + h(2) * 3
     const jx = (h(3) - 0.5) * 2 * (CELL / 2 - r - 1), jy = (h(4) - 0.5) * 2 * (CELL / 2 - r - 1)
     return {
       id: `${c}:${row}`, col: c, row, r, u: col.u, seed: h(5), born: now, hot: 0,

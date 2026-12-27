@@ -1,4 +1,4 @@
-import { setBlend, MARKET, WAVES, chance, ladder, payOne, payString, nearby, touch, EDGE_STRING, MAX_X, MIN_X, tidy } from './odds'
+import { setBlend, MARKET, WAVES, likely, likelyAll, ladder, payOne, payString, nearby, touch, EDGE_STRING, MAX_X, MIN_X, tidy } from './odds'
 import { Field, SPAN, PX_PER_ROOT, type Bubble } from './field'
 import { LiveFeed, SimFeed, rng, type Coin, type Feed } from './feed'
 import { me, save, today, week, keepBest, points, pays, SOL } from './store'
@@ -9,7 +9,7 @@ export const PREVIEW = !!import.meta.env.VITE_PREVIEW
 export const now = () => performance.now() / 1000
 export const LOCK = 1.2          // a bubble closes this long before the line reaches it
 /** How many of the bubbles are there at all, by multiplier: every low one, fewer high ones, and none that would hit the ceiling. */
-const kept = (x: number) => x >= MAX_X ? 0 : x >= 40 ? 0.08 : x >= 20 ? 0.15 : x >= 10 ? 0.28 : 1
+const kept = (x: number) => x >= MAX_X ? 0 : x >= 40 ? 0.02 : x >= 20 ? 0.05 : x >= 10 ? 0.14 : 1
 export const DIVE_SECS = 75, DIVE_TAPS = 12
 export interface Who { id: string; name: string; skin: string; bot: boolean }
 export interface Ticket { id: number; who: Who; legs: Bubble[]; hit: number; x: number; stake: number; state: 'open' | 'won' | 'lost' | 'cashed' | 'void'; at: number; cash: number; cashAt: number; line?: [number, number][]; mode: Mode }
@@ -96,21 +96,21 @@ export class Game {
     if (this.mode === 'dive' && (t > this.dive.ends || !this.dive.left) && !this.tickets.some(k => k.state === 'open' && !k.who.bot)) this.endDive()
   }
   private quote(t: number) {
-    const [p, vol] = this.feed.aim()
+    const aim = this.feed.aim()
     const taken = new Set(this.tickets.flatMap(k => k.state === 'open' ? k.legs : []))
-    for (const b of this.field.all()) if (!b.gone && b.t - b.rt - t > 0) { b.chance = chance(b, t, p, vol); b.x = payOne(b.chance)
+    for (const b of this.field.all()) if (!b.gone && b.t - b.rt - t > 0) { b.chance = likely(b, t, aim); b.x = payOne(b.chance)
       if (this.mode !== 'live' || b.mine) continue // the daily dive stays whole, so it is the same for everybody
       if (b.asleep) b.asleep = b.seed >= kept(b.x * 1.15)
       else if (b.seed >= kept(b.x) && b.hot < 0.1 && !taken.has(b)) b.asleep = true // never one that somebody bet on or is pointing at
     }
     for (const k of this.tickets) if (k.state === 'open' && !k.who.bot && k.legs.length > 1 && k.hit > 0) {
-      k.cash = pays(k.stake, k.x * ladder(k.legs.slice(k.hit), t, p, vol) * (1 - EDGE_STRING)); k.cashAt = t
+      k.cash = pays(k.stake, k.x * ladder(k.legs.slice(k.hit), t, aim.at.at(-1)!, aim.vol) * (1 - EDGE_STRING)); k.cashAt = t
     }
   }
   /** At the ceiling a bubble would pay less than its odds deserve, so it can't be tapped. */
   open(b: Bubble, t = now()) { return this.ok && !b.gone && !b.asleep && b.x >= MIN_X && b.x < MAX_X && b.t - b.rt - t > LOCK && (this.mode === 'live' || b.t + b.rt < this.dive.ends) }
   /** Always worked out fresh, so a multiplier that is a moment old can't be picked off. */
-  price4(legs: Bubble[]) { const t = now(), [p, vol] = this.feed.aim(); return legs.length === 1 ? payOne(chance(legs[0], t, p, vol)) : payString(ladder(legs, t, p, vol), nearby(legs.map(b => chance(b, t, p, vol)))) }
+  price4(legs: Bubble[]) { const t = now(), aim = this.feed.aim(); return legs.length === 1 ? payOne(likely(legs[0], t, aim)) : payString(likelyAll(legs, t, aim), nearby(legs.map(b => likely(b, t, aim)))) }
   /** Why a bet can't be placed, or an empty string. */
   why(stake: number) {
     if (this.mode === 'dive') return this.dive.left > 0 ? '' : 'no taps left in this dive'
@@ -174,8 +174,8 @@ export class Game {
     if (this.mode !== 'live') return
     for (const b of this.bots) {
       if (t < b.next) continue
-      b.next = t + 4 + Math.random() * 16
-      const c = [...this.field.all()].filter(q => this.open(q, t) && q.x > 1.3 && q.x < 6 + b.nerve * 90 && q.t - t < 14 && q.p > this.view.lo && q.p < this.view.hi)
+      b.next = t + 8 + Math.random() * 24
+      const c = [...this.field.all()].filter(q => this.open(q, t) && !this.tickets.some(k => k.state === 'open' && k.legs.includes(q)) && q.x < 6 + b.nerve * 90 && q.t - t < 14 && q.p > this.view.lo && q.p < this.view.hi)
       const pick = c[Math.floor(this.r() * c.length)]; if (!pick) continue
       this.tickets.push({ id: this.n++, who: b, legs: [pick], hit: 0, x: pick.x, stake: [1, 2, 5][Math.floor(Math.random() * 3)] * SOL / 1000, state: 'open', at: t, cash: 0, cashAt: 0, mode: 'live' })
     }

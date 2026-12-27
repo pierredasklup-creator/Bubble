@@ -8,13 +8,13 @@
  */
 export interface Shape { t: number; p: number; rt: number; rp: number } // centre + radii, time in seconds
 
-export const EDGE_ONE = 0.08    // the house keeps 8% on a single bubble
-export const EDGE_STRING = 0.1  // and 10% on a string
-export const EDGE_FAR = 0.08    // plus up to 8% more on long shots, because rare things are the hardest to measure
+export const EDGE_ONE = 0.2     // the house keeps 20% on a single bubble
+export const EDGE_STRING = 0.22 // and 22% on a string
+export const EDGE_FAR = 0.05    // plus up to 5% more on long shots, because rare things are the hardest to measure
 /** 0 up to 5x, growing to 1 at 100x. */
 const far = (p: number) => Math.min(1, Math.max(0, Math.log(1 / Math.max(p, 1e-9) / 5) / Math.log(20)))
 export const MAX_X = 200        // nothing pays more than this, bubble or string
-export const MIN_X = 1.05
+export const MIN_X = 2          // anything likelier than that is too easy to bet on
 
 /**
  * [speed on the way there, speed while inside the bubble's window, weight].
@@ -33,7 +33,17 @@ export const MARKET: Record<'sol' | 'btc', Blend> = {
  * ahead, with the speed widened by the gap. Otherwise, watching an exchange would be free money. See test/jumps.ts.
  */
 export const LEAD = 2.4, WIDEN = 2
-export const aimed = (line: number, raw: number, vol: number): [price: number, vol: number] => { const gap = raw - line; return [line + LEAD * gap, Math.sqrt(vol * vol + WIDEN * gap * gap)] }
+/** Where the line may be running to (it passes every point on the way), and how fast. */
+export interface Aim { at: number[]; vol: number; /** which way a BTC burst is running, 0 for none */ run?: number }
+const BURST = 1.2 // on recorded prices, bubbles in front of a BTC burst pop about this much more often than the model says
+/** moved: how far the line went in the last second. BTC sits still and then runs in bursts, so right after a move it is faster. */
+export const aimed = (coin: 'sol' | 'btc', line: number, raw: number, vol: number, moved: number): Aim => {
+  const gap = raw - line, run = coin === 'btc' ? moved : 0
+  return { at: [line, line + gap * LEAD / 2, line + gap * LEAD], vol: Math.sqrt(vol * vol + WIDEN * gap * gap + run * run), run: Math.abs(run) > 0.3 * vol ? Math.sign(run) : 0 }
+}
+/** The chance used for a multiplier: the best one a bubble has from anywhere along the line's way. */
+export const likely = (b: Shape, now: number, a: Aim) => Math.min(0.99, Math.max(...a.at.map(p => chance(b, now, p, a.vol))) * (a.run && Math.sign(b.p - a.at[0]) === a.run ? BURST : 1))
+export const likelyAll = (legs: Shape[], now: number, a: Aim) => Math.min(0.99, Math.max(...[...new Set(a.at)].map(p => ladder(legs, now, p, a.vol))) * (a.run && Math.sign(legs[0].p - a.at[0]) === a.run ? BURST : 1))
 /** The made-up current never sits still, so it gets its own. */
 export const WAVES: Blend = [[0.7, 0.7, 0.3], [1, 1, 0.4], [1.35, 1.35, 0.3]]
 export let BLEND: Blend = MARKET.sol

@@ -1,5 +1,5 @@
 /** Where the price comes from. Live: three exchanges blended into one line. Otherwise: a made-up current, always labelled. */
-import { aimed } from './odds.ts'
+import { aimed, type Aim } from './odds.ts'
 export type Coin = 'sol' | 'btc'
 export const rng = (seed: number) => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 }
 
@@ -45,7 +45,7 @@ export class Speed {
   get vol() { return Math.max(this.floor, Math.sqrt(0.35 * this.a + 0.35 * this.b + 0.3 * this.slow)) }
 }
 
-export interface Feed { live: boolean; coin: Coin | 'daily'; start: number; ok(now: number): boolean; read(now: number): number; /** price and speed to work out odds from, see aimed() */ aim(): [number, number]; vol(): number; stop(): void; ready(now: number): boolean; sources(now: number): number }
+export interface Feed { live: boolean; coin: Coin | 'daily'; start: number; ok(now: number): boolean; read(now: number): number; /** price and speed to work out odds from, see aimed() */ aim(): Aim; vol(): number; stop(): void; ready(now: number): boolean; sources(now: number): number }
 
 const wall = () => performance.now() / 1000
 export const SMOOTH = 0.25
@@ -79,9 +79,11 @@ export class LiveFeed implements Feed {
     if (!this.out) { this.out = v; this.last = now; this.speed = new Speed(v, this.coin === 'btc' ? 2.5e-5 : 4e-5); this.sec = now }
     this.out += (v - this.out) * (1 - Math.exp(-(now - this.last) / SMOOTH)); this.last = now
     if (now - this.sec >= 1) { this.speed!.second(this.out); this.sec = now - this.sec > 3 ? now : this.sec + 1 }
+    this.past.push([now, this.out]); while (this.past.length > 1 && this.past[1][0] <= now - 1) this.past.shift()
     return this.out
   }
-  aim() { return aimed(this.out, this.raw, this.vol()) }
+  private past: [number, number][] = [] // the line over the last second
+  aim() { return aimed(this.coin === 'btc' ? 'btc' : 'sol', this.out, this.raw, this.vol(), this.out - (this.past[0]?.[1] ?? this.out)) }
   vol() { return this.speed?.vol ?? 0 }
   stop() { this.dead = true; for (const w of this.socks) w.close() }
 }
@@ -107,7 +109,7 @@ export class SimFeed implements Feed {
     return this.now = this.prev + (this.p - this.prev) * Math.min(1, Math.max(0, f - this.n + 1))
   }
   private now = 0
-  aim(): [number, number] { return [this.now, this.base] }
+  aim(): Aim { return { at: [this.now], vol: this.base } }
   vol() { return this.base }
   stop() {}
 }
