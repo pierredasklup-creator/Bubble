@@ -1,4 +1,5 @@
 /** Where the price comes from. Live: three exchanges blended into one line. Otherwise: a made-up current, always labelled. */
+import { aimed } from './odds.ts'
 export type Coin = 'sol' | 'btc'
 export const rng = (seed: number) => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 }
 
@@ -44,7 +45,7 @@ export class Speed {
   get vol() { return Math.max(this.floor, Math.sqrt(0.35 * this.a + 0.35 * this.b + 0.3 * this.slow)) }
 }
 
-export interface Feed { live: boolean; coin: Coin | 'daily'; start: number; ok(now: number): boolean; read(now: number): number; vol(): number; stop(): void; ready(now: number): boolean; sources(now: number): number }
+export interface Feed { live: boolean; coin: Coin | 'daily'; start: number; ok(now: number): boolean; read(now: number): number; /** price and speed to work out odds from, see aimed() */ aim(): [number, number]; vol(): number; stop(): void; ready(now: number): boolean; sources(now: number): number }
 
 const wall = () => performance.now() / 1000
 export const SMOOTH = 0.25
@@ -52,7 +53,7 @@ export const SMOOTH = 0.25
 export class LiveFeed implements Feed {
   live = true; start = wall()
   private blend = new Blender(); private speed: Speed | null = null
-  private out = 0; private last = 0; private sec = 0; private dead = false; private socks = new Set<WebSocket>()
+  private raw = 0; private out = 0; private last = 0; private sec = 0; private dead = false; private socks = new Set<WebSocket>()
   coin: Coin
   constructor(coin: Coin) {
     this.coin = coin
@@ -74,12 +75,13 @@ export class LiveFeed implements Feed {
   ok(now: number) { return now - this.blend.newest() < 5 }
   sources(now: number) { return this.blend.fresh(now) }
   read(now: number) {
-    const v = this.blend.read(now)
+    const v = this.raw = this.blend.read(now)
     if (!this.out) { this.out = v; this.last = now; this.speed = new Speed(v, this.coin === 'btc' ? 2.5e-5 : 4e-5); this.sec = now }
     this.out += (v - this.out) * (1 - Math.exp(-(now - this.last) / SMOOTH)); this.last = now
     if (now - this.sec >= 1) { this.speed!.second(this.out); this.sec = now - this.sec > 3 ? now : this.sec + 1 }
     return this.out
   }
+  aim() { return aimed(this.out, this.raw, this.vol()) }
   vol() { return this.speed?.vol ?? 0 }
   stop() { this.dead = true; for (const w of this.socks) w.close() }
 }
@@ -102,8 +104,10 @@ export class SimFeed implements Feed {
   read(now: number) {
     const f = Math.max(0, (now - this.start) / 0.05)
     while (this.n < f) this.tick()
-    return this.prev + (this.p - this.prev) * Math.min(1, Math.max(0, f - this.n + 1))
+    return this.now = this.prev + (this.p - this.prev) * Math.min(1, Math.max(0, f - this.n + 1))
   }
+  private now = 0
+  aim(): [number, number] { return [this.now, this.base] }
   vol() { return this.base }
   stop() {}
 }

@@ -1,7 +1,7 @@
 import { Sea, type Orb } from './gl'
 import { PPS, type Bubble } from './field'
 import { Game, now, bus, type Ticket } from './game'
-import { me, usd } from './store'
+import { me, sol } from './store'
 import { skin, trail, type Skin } from './looks'
 import { drawPin, pinPic } from './pin'
 import { showX } from './odds'
@@ -26,7 +26,7 @@ export class Scene {
     try { this.sea = new Sea(back) } catch { this.sea = null; back.style.display = 'none' }
     this.c = top.getContext('2d')!; this.size(); addEventListener('resize', () => this.size())
     bus.on('pop', (b, mine, crowd) => this.onPop(b, mine, crowd)); bus.on('won', (k, pay) => this.onWon(k, pay)); bus.on('lost', k => { if (!k.who.bot) { sfx.miss(); this.fear = 0 } })
-    bus.on('cashed', (k, n) => { sfx.cash(); this.words.push({ text: `+${usd(n)}`, sub: 'taken', x: this.w / 2, y: this.h * .4, born: now(), size: 54, color: '#7dffc4' }) })
+    bus.on('cashed', (k, n) => { sfx.cash(); this.words.push({ text: `+${sol(n)} SOL`, sub: 'taken', x: this.w / 2, y: this.h * .4, born: now(), size: 54, color: '#7dffc4' }) })
     bus.on('state', () => { this.picked = []; this.camU = 0; this.hover = null })
   }
   size() { const r = this.top.getBoundingClientRect(); this.w = r.width; this.h = r.height; this.z = Math.min(1.08, Math.max(.7, Math.min(this.w / 1150, this.h / 640))); this.dpr = Math.min(2, devicePixelRatio || 1); this.top.width = Math.round(this.w * this.dpr); this.top.height = Math.round(this.h * this.dpr) }
@@ -56,7 +56,7 @@ export class Scene {
     if (k.who.bot) { this.words.push({ text: showX(k.x), x, y: y - 40, born: n, size: 18, color: '#cfc3f2' }); return }
     sfx.win(k.x, this.g.combo); const big = k.x >= 15 || k.legs.length > 2
     if (!this.joyful()) this.shake = Math.min(16, 3 + Math.log2(k.x) * 2.4); this.heat = Math.min(1, .45 + k.x / 60)
-    this.words.push({ text: showX(k.x), sub: k.mode === 'dive' ? `+${showX(k.x).slice(0, -1)} points` : `+${usd(pay)}`, x: this.w / 2, y: this.h * .38, born: n, size: Math.min(this.w * .3, 76 + Math.min(80, k.x)), color: big ? '#ffdf6b' : '#7dffc4' })
+    this.words.push({ text: showX(k.x), sub: k.mode === 'dive' ? `+${showX(k.x).slice(0, -1)} points` : `+${sol(pay)} SOL`, x: this.w / 2, y: this.h * .38, born: n, size: Math.min(this.w * .3, 76 + Math.min(80, k.x)), color: big ? '#ffdf6b' : '#7dffc4' })
     if (big) for (let i = 0; i < 5; i++) setTimeout(() => this.burst(this.w * (.2 + Math.random() * .6), this.h * (.2 + Math.random() * .4), 34, ['#3dffa5', '#b58cff', '#ffdf6b', '#ff9ccb', '#fff'], me.pop, 340), i * 130)
   }
 

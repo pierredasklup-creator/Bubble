@@ -10,6 +10,9 @@ export interface Shape { t: number; p: number; rt: number; rp: number } // centr
 
 export const EDGE_ONE = 0.04    // the house keeps 4% on a single bubble
 export const EDGE_STRING = 0.06 // and 6% on a string
+export const EDGE_FAR = 0.08    // plus up to 8% more on long shots, because rare things are the hardest to measure
+/** 0 up to 5x, growing to 1 at 100x. */
+const far = (p: number) => Math.min(1, Math.max(0, Math.log(1 / Math.max(p, 1e-9) / 5) / Math.log(20)))
 export const MAX_ONE = 1000
 export const MAX_STRING = 5000
 export const MIN_X = 1.05
@@ -17,13 +20,24 @@ export const MIN_X = 1.05
 /**
  * [speed on the way there, speed while inside the bubble's window, weight].
  * Real prices move in bursts and then sit still, so inside a short window they cover
- * less ground than their overall pace suggests. Fitted to recorded SOL and BTC prices, see test/fit.ts.
+ * less ground than their overall pace suggests. SOL and BTC move differently, so each has its own mix,
+ * fitted to recorded prices and checked on recordings the fit never saw, see test/fit.ts.
  */
 export type Blend = [number, number, number][]
-export const MARKET: Blend = [[0.1, 0.05, 0.28], [0.5, 0.2, 0.15], [0.8, 0.35, 0.14], [1.3, 0.6, 0.22], [2.2, 1, 0.21]]
+export const MARKET: Record<'sol' | 'btc', Blend> = {
+  sol: [[0.1, 0.05, 0.124], [0.4, 0.15, 0.122], [0.8, 0.3, 0.293], [1.3, 0.5, 0.328], [2.2, 0.9, 0.111], [5, 1.5, 0.022]],
+  btc: [[0.1, 0.05, 0.203], [0.4, 0.15, 0.246], [0.8, 0.3, 0.204], [1.3, 0.5, 0.19], [2.2, 0.9, 0.103], [5, 1.5, 0.054]],
+}
+/**
+ * The line is smoothed, so the exchanges are always a moment ahead of it. On recorded prices the line goes on to
+ * cover about twice that gap, and moves faster than usual for a while. So odds are worked out from a point LEAD gaps
+ * ahead, with the speed widened by the gap. Otherwise, watching an exchange would be free money. See test/jumps.ts.
+ */
+export const LEAD = 2.4, WIDEN = 2
+export const aimed = (line: number, raw: number, vol: number): [price: number, vol: number] => { const gap = raw - line; return [line + LEAD * gap, Math.sqrt(vol * vol + WIDEN * gap * gap)] }
 /** The made-up current never sits still, so it gets its own. */
 export const WAVES: Blend = [[0.7, 0.7, 0.3], [1, 1, 0.4], [1.35, 1.35, 0.3]]
-export let BLEND: Blend = MARKET
+export let BLEND: Blend = MARKET.sol
 export const setBlend = (b: Blend) => { BLEND = b }
 
 const K = 26, KMIN = 0.06, KMAX = 14, DU = 0.05, UTAIL = 5
@@ -99,7 +113,7 @@ export function ladder(list: Shape[], now: number, price: number, vol: number): 
   const small = Math.min(...legs.map(b => b.rp))
   for (const [far, m, w] of BLEND) {
     // one lattice for both speeds: every step moves the cloud by the same distance, only its length in time differs
-    const slow = vol * m, fast = vol * far, dx = Math.max(Math.min(small / 7, slow * Math.sqrt(2 * Math.min(...legs.map(b => b.rt))) / 2.2), 6.5 * Math.max(slow, fast) * Math.sqrt(span) / 240)
+    const slow = vol * m, fast = vol * far, dx = Math.max(Math.min(small / 7, slow * Math.sqrt(2 * Math.min(...legs.map(b => b.rt))) / 2.2), 6.5 * Math.max(slow, fast) * Math.sqrt(span) / 120)
     const half = Math.ceil((6.5 * Math.max(slow, fast) * Math.sqrt(span) + 2 * small) / dx) + 2, n = 2 * half + 1
     let cloud = legs.map(() => new Float64Array(n)), next = legs.map(() => new Float64Array(n)), won = 0
     cloud[0][half] = 1
@@ -131,8 +145,8 @@ export function ladder(list: Shape[], now: number, price: number, vol: number): 
   return Math.min(1, total)
 }
 
-export const payOne = (p: number) => tidy(Math.min(MAX_ONE, (1 - EDGE_ONE) / Math.max(p, 1e-9)))
-export const payString = (p: number) => tidy(Math.min(MAX_STRING, (1 - EDGE_STRING) / Math.max(p, 1e-9)))
+export const payOne = (p: number) => tidy(Math.min(MAX_ONE, (1 - EDGE_ONE - EDGE_FAR * far(p)) / Math.max(p, 1e-9)))
+export const payString = (p: number) => tidy(Math.min(MAX_STRING, (1 - EDGE_STRING - EDGE_FAR * far(p)) / Math.max(p, 1e-9)))
 
 /** Round down to something you can read. Always down, so what you see is what you get. */
 export const tidy = (x: number) => x >= 100 ? Math.floor(x) : x >= 10 ? Math.floor(x * 10) / 10 : Math.floor(x * 100) / 100

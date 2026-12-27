@@ -1,12 +1,12 @@
 import { Game, PREVIEW, bus, now, DIVE_SECS, DIVE_TAPS, type Ticket } from './game'
 import { Scene, tier, INK, price } from './scene'
-import { me, save, fmt, usd, START, points, today, weekEnds } from './store'
+import { me, save, fmt, sol, dollars, pays, SOL, START, points, today, weekEnds } from './store'
 import { SKINS, TRAILS, POPS, skin, earned, type Goal } from './looks'
 import { pinCopy } from './pin'
-import { showX, EDGE_ONE, EDGE_STRING, MAX_ONE, MAX_STRING } from './odds'
+import { showX, EDGE_ONE, EDGE_STRING, EDGE_FAR, MAX_ONE, MAX_STRING } from './odds'
 import { LOGO, ICON } from './logo'
 import { clips, keep, frame, record, poster, LONG, type Clip } from './replay'
-import { wallets, onWallets, signIn, short, openInPhantom } from './wallet'
+import { add as addSol, takeOut, parse, short } from './account'
 import * as sfx from './sound'
 import type { Bubble } from './field'
 
@@ -20,7 +20,7 @@ const P: Record<string, string> = {
 }
 const icon = (n: string) => h('span', { class: 'icon', html: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>` })
 const btn = (cls: string, on: () => void, ...kids: Kid[]) => h('button', { type: 'button', class: cls, onclick: () => { sfx.wake(); on() } }, ...kids)
-const STAKES = [1, 5, 10, 25, 100]
+const STAKES = [1, 2, 5].map(n => n * SOL / 1000)
 
 export function start(app: HTMLElement) {
   const back = h('canvas', { class: 'back', 'aria-hidden': 'true' }), top = h('canvas', { class: 'top', role: 'img', 'aria-label': 'the live price moving through a sea of bubbles' }); app.append(back, top)
@@ -35,7 +35,7 @@ export function start(app: HTMLElement) {
 
   const coinB = (['sol', 'btc'] as const).map(c => btn('coin', () => { if (g.mode === 'dive' || (me.coin === c && g.feed.live)) return; sfx.click(); g.live(c); paint() }, c.toUpperCase())), px = h('b', { class: 'px' }, '…'), src = h('small', { class: 'src' })
   const priceBox = h('div', { class: 'plate price' }, h('div', { class: 'coins' }, ...coinB), h('div', { class: 'pxs' }, src, px))
-  const purse = h('b'), purseBox = h('button', { type: 'button', class: 'plate purse', 'aria-label': 'your play money', onclick: () => show('me') }, h('span', { class: 'fizz', 'aria-hidden': 'true' }), h('span', { class: 'amt' }, purse, h('small', {}, 'play money'))), wal = btn('btn juice wal', () => show('wallet')), face = btn('plate face', () => show('me'))
+  const testing = h('small', {}, 'test money'), purse = h('b'), purseBox = h('button', { type: 'button', class: 'plate purse', 'aria-label': 'your account', onclick: () => show(panel === 'account' ? '' : 'account') }, h('span', { class: 'fizz', 'aria-hidden': 'true' }), h('span', { class: 'amt' }, purse, testing)), wal = btn('btn juice wal', () => { tab = 'in'; show('account') }, icon('bolt'), 'add SOL'), face = btn('plate face', () => show('me'))
   const bar = h('header', { class: 'bar' }, logo, priceBox, h('div', { class: 'right' }, wal, purseBox, face))
   const feedBox = h('ol', { class: 'crowd', 'aria-label': 'what others are popping' }), hint = h('div', { class: 'hint', role: 'status' }), tray = h('div', { class: 'tray' }), deck = h('div', { class: 'deck' }), pill = h('div', { class: 'pill', hidden: true }), toasts = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' }), side = h('div', { class: 'side' })
   app.append(bar, rail, feedBox, hint, h('footer', {}, tray, deck), pill, side, toasts)
@@ -51,13 +51,13 @@ export function start(app: HTMLElement) {
   let deckKey = ''
   const paint = () => {
     const dive = g.mode === 'dive', key = [g.mode, me.stake, g.dive.left, refillable(), STAKES.map(x => x <= me.coins)].join()
-    coinB.forEach((b, i) => { b.setAttribute('aria-pressed', String(!dive && me.coin === ['sol', 'btc'][i])); b.disabled = dive }); wal.replaceChildren(...(me.wallet ? [] : [icon('bolt'), h('span', { class: 'long' }, 'connect wallet'), h('span', { class: 'tiny' }, 'connect')]) as Node[]); wal.hidden = !!me.wallet
+    coinB.forEach((b, i) => { b.setAttribute('aria-pressed', String(!dive && me.coin === ['sol', 'btc'][i])); b.disabled = dive })
     navs.forEach(b => b.setAttribute('aria-current', String(b.dataset.id === panel))); face.replaceChildren(pinCopy(skin(me.skin), 42)); face.setAttribute('aria-label', `you, ${me.name}`)
     app.classList.toggle('diving', dive)
     if (key === deckKey) return; deckKey = key
     if (dive) deck.replaceChildren(h('div', { class: 'plate dash' }, h('div', { class: 'stat' }, h('small', {}, 'score'), h('b', { class: 'score' }, '0')), h('div', { class: 'dots', role: 'img', 'aria-label': `${g.dive.left} taps left` }, ...Array.from({ length: DIVE_TAPS }, (_, i) => h('i', { class: i < g.dive.left ? 'on' : '' }))), h('div', { class: 'stat' }, h('small', {}, 'left'), h('b', { class: 'clock' }, ''))))
-    else if (refillable()) deck.replaceChildren(h('div', { class: 'plate refill' }, h('span', {}, 'all out. it’s play money, so have some more.'), btn('btn juice', () => { me.coins = START; me.stats.refills++; save(); sfx.cash(); paint() }, `refill ${usd(START)}`)))
-    else deck.replaceChildren(h('div', { class: 'plate stakes', role: 'radiogroup', 'aria-label': 'dollars per tap' }, h('span', { class: 'per' }, 'per tap'), ...STAKES.map(x => { const b = btn('stake', () => { me.stake = x; save(); sfx.click(); paint() }, usd(x)); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(me.stake === x)); if (x > me.coins) b.classList.add('poor'); return b })))
+    else if (refillable()) deck.replaceChildren(h('div', { class: 'plate refill' }, h('span', {}, 'all out. it’s test money, so have some more.'), btn('btn juice', () => { me.stats.refills++; addSol(START); sfx.cash(); paint(); if (panel === 'account') render() }, `add ${sol(START)} test SOL`)))
+    else deck.replaceChildren(h('div', { class: 'plate stakes', role: 'radiogroup', 'aria-label': 'SOL per tap' }, h('span', { class: 'per' }, 'SOL per tap'), ...STAKES.map(x => { const b = btn('stake', () => { me.stake = x; save(); sfx.click(); paint() }, sol(x)); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(me.stake === x)); if (x > me.coins) b.classList.add('poor'); return b })))
   }
 
   /* ---------- tapping and stringing ---------- */
@@ -100,7 +100,7 @@ export function start(app: HTMLElement) {
     if (k.x >= 6) { const q = clips[0]; setTimeout(() => toast(`${showX(k.x)}! keep that one`, { act: ['watch replay', () => watch(q)], ms: 7000, hot: true }), 1500) } paint()
   })
   bus.on('lost', () => { check(); paint() }); bus.on('cashed', () => { check(); paint() })
-  bus.on('voided', n => toast(`the price stopped, so your ${usd(n)} came back`, { ms: 5000 })); bus.on('live', () => toast('connected. this is the live price now', { hot: true, ms: 4000 })); bus.on('state', () => { deckKey = ''; paint() })
+  bus.on('voided', n => toast(`the price stopped, so your ${sol(n)} SOL came back`, { ms: 5000 })); bus.on('live', () => toast('connected. this is the live price now', { hot: true, ms: 4000 })); bus.on('state', () => { deckKey = ''; paint() })
   bus.on('dive', n => { check(); diveDone(n) })
   const coach = () => { if (!me.strung && g.mode === 'live') { say('now try a string: drag from one bubble to the next. pop them all for a much bigger multiplier.'); setTimeout(() => { if (hint.textContent?.startsWith('now try')) say('') }, 12000) } else say('') }
   const nth = (n: number) => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')
@@ -126,28 +126,39 @@ export function start(app: HTMLElement) {
         h('h3', {}, 'trails'), h('div', { class: 'looks' }, ...TRAILS.map(l => item(l, h('i', { class: 'swatch', style: `background:linear-gradient(90deg,${l.stops.join(',')})` }), me.trail === l.id))), h('h3', {}, 'pops'), h('div', { class: 'looks' }, ...POPS.map(l => item(l, h('i', { class: `burst ${l.id}` }, { drops: '●', stars: '★', hearts: '♥', confetti: '▰' }[l.id]!), me.pop === l.id))))
     } else if (panel === 'how') {
       sheet('how it works', h('ol', { class: 'steps' }, h('li', {}, h('b', {}, 'tap a bubble'), h('span', {}, 'the line is the price. if it touches your bubble, it pops and you win what it says.')), h('li', {}, h('b', {}, 'or string a few'), h('span', {}, 'drag from bubble to bubble, up to five. all of them have to pop, and the multiplier gets much bigger.')), h('li', {}, h('b', {}, 'take it early'), h('span', {}, 'once the first one on a string has popped, you can take a part of the win and leave.'))),
-        h('h3', {}, 'the odds'), h('p', {}, `we work out the chance that the price touches a bubble from how fast it has been moving. a bubble pays that chance back minus ${EDGE_ONE * 100}%, a string minus ${EDGE_STRING * 100}%. taking a string early costs another ${EDGE_STRING * 100}%. so over a long time, you lose a little.`), h('p', {}, `it’s a model, and markets can surprise it. your multiplier is fixed the moment you let go. the most is ${fmt(MAX_ONE)}x for one bubble and ${fmt(MAX_STRING)}x for a string.`),
+        h('h3', {}, 'the odds'), h('p', {}, `we work out the chance that the price touches a bubble from how fast it has been moving. a bubble pays that chance back minus ${EDGE_ONE * 100}%, a string minus ${EDGE_STRING * 100}%. above 5x that grows bit by bit, to ${Math.round((EDGE_ONE + EDGE_FAR) * 100)}% and ${Math.round((EDGE_STRING + EDGE_FAR) * 100)}% at 100x. taking a string early costs another ${EDGE_STRING * 100}%. so over a long time, you lose a little.`), h('p', {}, `it’s a model, and markets can surprise it. your multiplier is fixed the moment you let go. the most is ${fmt(MAX_ONE)}x for one bubble and ${fmt(MAX_STRING)}x for a string.`),
         h('h3', {}, 'the price'), h('p', {}, g.feed.live ? `coinbase, binance and kraken, blended into one line. ${g.feed.sources(now())} of 3 connected right now.` : PREVIEW ? 'this closed preview can’t reach the exchanges, so it runs on a made-up practice current. the real site blends coinbase, binance and kraken.' : 'no exchange can be reached from here, so this is a made-up practice current.'), h('p', {}, 'if the price stops for five seconds, or this page falls asleep, open bubbles are cancelled and you get your stake back.'),
-        h('h3', {}, 'the money'), h('p', {}, `it’s all play money. everybody starts with ${usd(START)}. it can’t be bought, sold or cashed out.`))
-    } else if (panel === 'wallet') walletSheet()
+        h('h3', {}, 'the money'), h('p', {}, `you play from the balance in your account, so every bet counts right away. for now it’s all test money: everybody starts with ${sol(START)} test SOL, and it’s worth nothing outside blubb.`))
+    } else if (panel === 'account') accountSheet()
     else if (panel === 'me') {
       const inp = h('input', { value: me.name, maxlength: '18', 'aria-label': 'your name', spellcheck: 'false', autocomplete: 'off' }); inp.addEventListener('change', () => { const v = inp.value.trim().replace(/\s+/g, ' '); if (v) { me.name = v; save(); paint() } inp.value = me.name }); const st = (a: string, b: string) => h('div', {}, h('b', {}, b), h('small', {}, a))
-      const lim = (n: number) => { const b = btn('', () => { me.limit = n; save(); render() }, n ? usd(n) : 'none'); b.setAttribute('aria-pressed', String(me.limit === n)); return b }
+      const lim = (n: number) => { const b = btn('', () => { me.limit = n; save(); render() }, n ? sol(n) : 'none'); b.setAttribute('aria-pressed', String(me.limit === n)); return b }
       const snd = h('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(!me.muted), onclick: () => { sfx.wake(); sfx.mute(!me.muted); save(); drawSound(); render() } }, h('span', {}, 'sound'), h('i'))
       const calm = h('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(me.calm), onclick: () => { me.calm = !me.calm; save(); render() } }, h('span', {}, 'calm mode, less shaking and sparks'), h('i'))
-      sheet('you', h('div', { class: 'card' }, pinCopy(skin(me.skin), 96, 1), h('label', {}, inp, h('small', {}, me.wallet ? short(me.wallet) : 'not signed in')), me.wallet ? btn('btn small', () => { me.wallet = ''; save(); paint(); render() }, 'sign out') : btn('btn juice small', () => show('wallet'), 'connect')),
+      sheet('you', h('div', { class: 'card' }, pinCopy(skin(me.skin), 96, 1), h('label', {}, inp, h('small', {}, `${sol(me.coins)} test SOL`)), btn('btn juice small', () => show('account'), 'account')),
         h('div', { class: 'stats' }, st('popped', fmt(me.stats.pops)), st('highest', me.stats.best ? showX(me.stats.best) : '–'), st('best run', String(me.stats.bestStreak)), st('season', fmt(points(me.season.hits)))), clips.length ? h('h3', {}, 'last pops') : null, clips.length ? h('div', { class: 'clips' }, ...clips.map(q => { const v = poster(q); v.className = 'thumb'; return btn('clip', () => watch(q), v, h('b', {}, showX(q.k.x))) })) : null,
-        h('h3', {}, 'stop me for today when I’m down'), h('div', { class: 'tabs' }, ...[0, 100, 250, 500].map(lim)), snd, calm, btn('btn wide', () => { me.coins = START; me.day.net = 0; save(); sfx.cash(); paint(); toast(`back to ${usd(START)}`) }, `reset balance to ${usd(START)}`), h('p', { class: 'quiet' }, 'play money. saved in this browser only.'))
+        h('h3', {}, 'stop me for today when I’m down (SOL)'), h('div', { class: 'tabs' }, ...[0, 50, 100, 250].map(n => lim(n * SOL / 1000))), snd, calm, h('p', { class: 'quiet' }, 'test money. saved in this browser only.'))
     }
   }
-  const walletSheet = () => {
-    if (PREVIEW) { sheet('connect wallet', h('div', { class: 'hero wal2' }, h('span', {}, 'sign in with solana'), pinCopy(SKINS[4], 110, 1)), h('p', {}, 'this is a closed preview, so it can’t reach your wallet. phantom, solflare, backpack and other solana wallets work on the real site.')); return }
-    const list = wallets(), phone = /android|iphone|ipad/i.test(navigator.userAgent), note = h('p', { class: 'quiet bad', role: 'alert' })
-    sheet('connect wallet', h('div', { class: 'hero wal2' }, h('span', {}, 'sign in with solana'), pinCopy(SKINS[4], 110, 1)), ...list.map(w => { const b = btn('btn wide wbtn', async () => { b.disabled = true; note.textContent = 'say yes in your wallet'; try { me.wallet = await signIn(w); save(); sfx.unlock(); toast(`hello, ${short(me.wallet)}`, { hot: true }); check(); paint(); show('me') } catch (e: any) { note.textContent = /reject|cancel|denied/i.test(e?.message ?? '') ? 'you said no in the wallet. nothing happened.' : e?.message || 'that did not work' } b.disabled = false }, w.icon ? h('img', { src: w.icon, alt: '', width: '26', height: '26' }) : icon('bolt'), w.name); return b }),
-      !list.length && h('p', {}, 'no solana wallet found in this browser.'), !list.length && phone && h('a', { class: 'btn juice wide', href: openInPhantom(), rel: 'noreferrer' }, 'open blubb in phantom'), !list.length && h('div', { class: 'gets' }, ...[['Phantom', 'https://phantom.com/download'], ['Solflare', 'https://solflare.com/download'], ['Backpack', 'https://backpack.app/download']].map(([n, u]) => h('a', { class: 'btn', href: u, target: '_blank', rel: 'noreferrer noopener' }, n))), note,
-      h('p', { class: 'quiet' }, 'you sign one line of text to show the address is yours. it moves no money, and blubb can’t ask your wallet to send anything. you can also just play without one.'))
+  let tab: 'in' | 'out' = 'in'
+  const ago = (t: number) => { const m = Math.floor((Date.now() - t) / 6e4); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago` }
+  const accountSheet = () => {
+    const tabs = h('div', { class: 'tabs' }, ...([['in', 'add SOL'], ['out', 'take out']] as const).map(([id, text]) => { const b = btn('', () => { tab = id; sfx.click(); render() }, text); b.setAttribute('aria-pressed', String(tab === id)); return b }))
+    const bad = h('p', { class: 'quiet bad', role: 'alert' }), done = (text: string) => { sfx.cash(); paint(); render(); toast(text, { hot: true }) }
+    const how = h('input', { inputmode: 'decimal', placeholder: '0.00', 'aria-label': 'how much SOL', autocomplete: 'off' }), to = h('input', { placeholder: 'solana address', 'aria-label': 'solana address', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' })
+    const body: Kid[] = tab === 'in' ? [
+      h('div', { class: 'three' }, ...[1, 5, 10].map(n => btn('btn', () => { const why = addSol(n * SOL); if (why) bad.textContent = why; else done(`${n} test SOL added`) }, `+${n}`))),
+      h('div', { class: 'soon' }, icon('lock'), h('p', {}, h('b', {}, 'your own deposit address'), 'shows up here when blubb opens for real SOL. until then, don’t send anything.')),
+    ] : [
+      h('label', { class: 'field' }, h('span', {}, 'how much'), h('div', {}, how, btn('btn small', () => { how.value = String(me.coins / SOL) }, 'all'))),
+      h('label', { class: 'field' }, h('span', {}, 'to'), h('div', {}, to)),
+      btn('btn juice wide', () => { const n = parse(how.value), why = takeOut(n, to.value); if (why) { bad.textContent = why; sfx.nope() } else done(`${sol(n)} test SOL taken out`) }, 'take out'),
+      h('p', { class: 'quiet' }, 'a rehearsal with test SOL: your balance goes down, and nothing is sent to that address.'),
+    ]
+    sheet('account', h('div', { class: 'hero wal2 bal' }, h('b', {}, sol(me.coins)), h('span', {}, 'test SOL'), pinCopy(skin(me.skin), 104, 1)), tabs, ...body, bad,
+      me.moves.length ? h('h3', {}, 'in and out') : null, me.moves.length ? h('ol', { class: 'moves' }, ...me.moves.map(m => h('li', {}, h('span', {}, m.kind === 'in' ? 'added' : `to ${short(m.to)}`), h('small', {}, ago(m.at)), h('b', { class: m.kind }, `${m.kind === 'in' ? '+' : '−'}${sol(m.n)}`)))) : null,
+      btn('btn wide', () => { me.coins = START; me.day.net = 0; me.moves = []; save(); done(`back to ${sol(START)} test SOL`) }, `start over with ${sol(START)}`), h('p', { class: 'quiet' }, 'you play from this balance, so a bet never waits for a transaction. it’s kept in this browser only.'))
   }
-  onWallets(() => { if (panel === 'wallet') render() })
 
   /* ---------- big windows ---------- */
   const veil = (cls: string, ...kids: Kid[]) => { const was = document.activeElement as HTMLElement, v = h('div', { class: 'veil ' + cls }); const close = () => { v.remove(); removeEventListener('keydown', key, true); was?.focus?.() }, key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close() } }; v.append(h('div', { class: 'box', role: 'dialog', 'aria-modal': 'true', tabindex: '-1' }, h('button', { type: 'button', class: 'round close', 'aria-label': 'close', onclick: close }, icon('x')), ...kids)); v.addEventListener('pointerdown', e => { if (e.target === v) close() }); addEventListener('keydown', key, true); app.append(v); v.querySelector<HTMLElement>('.box')!.focus(); return { v, close } }
@@ -165,15 +176,16 @@ export function start(app: HTMLElement) {
   let tickAt = 0, quote = 0, picks = 0, slowAt = 0, trayKey = ''
   const tick = () => {
     g.step(); s.draw(); const n = now()
-    shown += (me.coins - shown) * (1 - Math.exp(-Math.min(1, n - tickAt) * 10)); tickAt = n; if (Math.abs(me.coins - shown) < .02) shown = me.coins; const t = usd(shown); if (purse.textContent !== t) purse.textContent = t
-    if (s.picked.length) { if (s.picked.some(b => !g.open(b, n))) { const left = s.picked.filter(b => g.open(b, n)); s.picked = left; if (!left.length) drop() } if (s.picked.length && (n - quote > .35 || picks !== s.picked.length)) { quote = n; picks = s.picked.length; const x = g.price4(s.picked); pill.hidden = false; pill.replaceChildren(h('b', {}, showX(x)), h('span', {}, g.mode === 'dive' ? 'points' : `wins ${usd(Math.floor(me.stake * x * 100 + 1e-6) / 100)}`), s.picked.length === 1 ? h('small', {}, 'let go to bet, or drag on') : h('small', {}, `string of ${s.picked.length}`)) } if (s.ptr && innerWidth >= 900) { const w = pill.offsetWidth; pill.style.transform = `translate(${Math.max(8, Math.min(innerWidth - w - 8, s.ptr[0] - w / 2))}px,${Math.max(84, s.ptr[1] - 108)}px)` } }
+    shown += (me.coins - shown) * (1 - Math.exp(-Math.min(1, n - tickAt) * 10)); tickAt = n; if (Math.abs(me.coins - shown) < SOL / 1e5) shown = me.coins; const t = sol(shown); if (purse.textContent !== t) purse.textContent = t; if (panel === 'account') { const b = side.querySelector('.bal b'); if (b && b.textContent !== t) b.textContent = t }
+    if (s.picked.length) { if (s.picked.some(b => !g.open(b, n))) { const left = s.picked.filter(b => g.open(b, n)); s.picked = left; if (!left.length) drop() } if (s.picked.length && (n - quote > .35 || picks !== s.picked.length)) { quote = n; picks = s.picked.length; const x = g.price4(s.picked); pill.hidden = false; pill.replaceChildren(h('b', {}, showX(x)), h('span', {}, g.mode === 'dive' ? 'points' : `wins ${sol(pays(me.stake, x))} SOL`), s.picked.length === 1 ? h('small', {}, 'let go to bet, or drag on') : h('small', {}, `string of ${s.picked.length}`)) } if (s.ptr && innerWidth >= 900) { const w = pill.offsetWidth; pill.style.transform = `translate(${Math.max(8, Math.min(innerWidth - w - 8, s.ptr[0] - w / 2))}px,${Math.max(84, s.ptr[1] - 108)}px)` } }
     if (n - slowAt > .15) {
-      slowAt = n; if (g.price) px.textContent = price(g.price, me.coin === 'btc' && g.mode === 'live' ? 0 : g.mode === 'dive' ? 2 : g.price < 1000 ? 3 : 0)
+      slowAt = n; if (g.price && g.mode === 'live' && g.feed.live && me.coin === 'sol') me.solPx = g.price; const worth = dollars(me.coins), tm = `test SOL${worth && ` · ${worth}`}`; if (testing.textContent !== tm) testing.textContent = tm
+      if (g.price) px.textContent = price(g.price, me.coin === 'btc' && g.mode === 'live' ? 0 : g.mode === 'dive' ? 2 : g.price < 1000 ? 3 : 0)
       const st = g.mode === 'dive' ? ['made', 'daily current'] : !g.price ? ['wait', 'connecting'] : !g.ok ? ['wait', 'waiting for price'] : g.feed.live ? ['live', `${me.coin === 'sol' ? 'solana' : 'bitcoin'} live`] : ['made', 'practice, made up']; if (src.dataset.k !== st.join()) { src.dataset.k = st.join(); src.className = 'src ' + st[0]; src.textContent = st[1] }
       if (g.mode === 'dive') { const c = deck.querySelector('.clock'), v = deck.querySelector('.score'); if (c) c.textContent = `${Math.max(0, Math.ceil(g.dive.ends - n))}s`; if (v) v.textContent = showX(g.dive.score || 0).slice(0, -1).replace(/^0\.0?$/, '0') }
       const open = g.tickets.filter(k => k.state === 'open' && !k.who.bot && k.legs.length > 1), key = open.map(k => `${k.id}:${k.hit}`).join(); if (key !== trayKey) { trayKey = key; tray.replaceChildren(...open.slice(-3).map(k => h('div', { class: 'plate string', 'data-id': k.id }, h('div', { class: 'beads' }, ...k.legs.map((_, i) => h('i', { class: i < k.hit ? 'on' : '' }))), h('b', {}, showX(k.x)), k.mode === 'live' && k.hit ? btn('btn juice take', () => g.cashOut(k), 'take') : null))) }
-      for (const k of open) { const b = tray.querySelector(`[data-id="${k.id}"] .take`); if (b) b.textContent = `take ${usd(k.cash)}` }
-      if (n - taken > 45 * 60) { taken = n; toast('45 minutes went by. good moment to stretch.', { ms: 9000 }) } if (deckKey && refillable() !== deckKey.includes('true,false,false,false,false,false')) paint()
+      for (const k of open) { const b = tray.querySelector(`[data-id="${k.id}"] .take`); if (b) b.textContent = `take ${sol(k.cash)}` }
+      if (n - taken > 45 * 60) { taken = n; toast('45 minutes went by. good moment to stretch.', { ms: 9000 }) } if (deckKey && refillable() !== deckKey.includes('true,false,false,false')) paint()
     }
   }
   taken = now(); let raf = 0; const loop = () => { tick(); raf = requestAnimationFrame(loop) }; raf = requestAnimationFrame(loop)

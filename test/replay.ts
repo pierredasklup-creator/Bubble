@@ -2,30 +2,32 @@
 // usage: node --experimental-strip-types test/replay.ts prices.jsonl
 import { readFileSync } from 'node:fs'
 import { Blender, Speed, SMOOTH, rng } from '../src/feed.ts'
-import { chance, touch, payOne, BLEND, setBlend, type Shape, type Blend } from '../src/odds.ts'
+import { chance, touch, payOne, MARKET, aimed, setBlend, type Shape, type Blend } from '../src/odds.ts'
 const rows = readFileSync(process.argv[2], 'utf8').trim().split('\n').map(l => JSON.parse(l)).filter(r => r[1] !== 'open' && r[1] !== 'close')
-const DT = 0.05, tries: [string, Blend][] = [['shipped', BLEND], ['plain', [[1, 1, 1]]]]
+const DT = 0.05
+const lead0 = (gap: number, vol: number) => Math.abs(gap) > 0.1 * vol ? Math.sign(gap) : 0
 for (const [coin, rel] of [['SOL', 4e-5], ['BTC', 2.5e-5]] as const) {
   const px = rows.filter(r => r[2] === coin), t0 = px[0][0] / 1000, end = px.at(-1)[0] / 1000 - t0
+  const tries: [string, Blend, boolean][] = [['shipped', MARKET[coin === 'SOL' ? 'sol' : 'btc'], true], ['no aim', MARKET[coin === 'SOL' ? 'sol' : 'btc'], false]]
   const bl = new Blender(); let i = 0, out = 0, sp!: Speed
-  const line: number[] = [], vol: number[] = []
+  const line: number[] = [], vol: number[] = [], raw: number[] = []
   for (let k = 0; k * DT < end; k++) {
     const t = k * DT; while (i < px.length && px[i][0] / 1000 - t0 <= t) { bl.push(px[i][1], px[i][3], t); i++ }
     const v = bl.read(t); if (!out) { out = v; sp = new Speed(v, rel) }
-    out += (v - out) * (1 - Math.exp(-DT / SMOOTH)); if (k % 20 === 0) sp.second(out); line.push(out); vol.push(sp.vol)
+    out += (v - out) * (1 - Math.exp(-DT / SMOOTH)); if (k % 20 === 0) sp.second(out); line.push(out); raw.push(v); vol.push(sp.vol)
   }
   console.log(`\n${coin}: ${(end / 60).toFixed(1)} min, ${px.length} quotes, speed ${(vol.reduce((a, b) => a + b) / vol.length / line[0] * 1e5).toFixed(2)}e-5`)
-  for (const [name, blend] of tries) {
-    setBlend(blend); const r = rng(7), bins: Record<string, [number, number, number]> = {}
+  for (const [name, blend, lead] of tries) {
+    setBlend(blend); const r = rng(7), bins: Record<string, [number, number, number]> = {}, peek = [0, 0]
     for (let k = 1200; k < line.length - 25 / DT; k += 10) for (let q = 0; q < 6; q++) {
       const u = vol[k] / 30, rad = 28 + r() * 18, wait = 2 + r() * 20, now = k * DT
       const b: Shape = { t: now + wait + rad / 30, p: line[k] + (r() - 0.5) * 600 * u, rt: rad / 30, rp: rad * u }
-      const c = chance(b, now, line[k], vol[k]), x = payOne(c); if (x < 1.05) continue
+      const gap = lead0(raw[k] - line[k], vol[k]), at = lead ? aimed(line[k], raw[k], vol[k]) : [line[k], vol[k]], c = chance(b, now, at[0], at[1]), x = payOne(c); if (x < 1.05) continue
       let hit = false
       for (let j = Math.floor((b.t - b.rt) / DT); j * DT < b.t + b.rt && j + 1 < line.length; j++) if (touch(b, j * DT, line[j], (j + 1) * DT, line[j + 1]) >= 0) { hit = true; break }
       const g = x < 2 ? 'under 2x' : x < 5 ? '2-5x' : x < 15 ? '5-15x' : x < 60 ? '15-60x' : 'over 60x'
-      const z = bins[g] ??= [0, 0, 0]; z[0]++; z[1] += c; z[2] += hit ? 1 : 0
+      const z = bins[g] ??= [0, 0, 0]; z[0]++; z[1] += c; z[2] += hit ? 1 : 0; if (gap && Math.sign(b.p - line[k]) === gap && wait < 6) { peek[0]++; if (hit) peek[1] += Math.min(60, x) }
     }
-    console.log(' ', name.padEnd(8), Object.entries(bins).sort().map(([g, [n, e, h]]) => `${g}: said ${(e / n * 100).toFixed(1)}% was ${(h / n * 100).toFixed(1)}%`).join(' | '))
+    console.log(' ', name.padEnd(8), Object.entries(bins).sort().map(([g, [n, e, h]]) => `${g}: said ${(e / n * 100).toFixed(1)}% was ${(h / n * 100).toFixed(1)}%`).join(' | '), `\n           watching an exchange and only tapping where it already went returns (wins counted up to 60x) ${(peek[1] / peek[0] * 100).toFixed(0)}% (${peek[0]} taps)`)
   }
 }

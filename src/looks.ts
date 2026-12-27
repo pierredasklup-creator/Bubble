@@ -18,7 +18,7 @@ export interface Trail { id: string; name: string; stops: string[]; goal: Goal }
 export const TRAILS: Trail[] = [
   { id: 'mint', name: 'mint', stops: ['#8a3dff', '#4d7dff', '#3dffa5'], goal: free },
   { id: 'sherbet', name: 'sherbet', stops: ['#ff4f9a', '#ff8a5c', '#ffe066'], goal: g('pop 25 bubbles', 25, s => s.stats.pops) },
-  { id: 'ice', name: 'ice', stops: ['#2b5bff', '#46c8ff', '#f0fdff'], goal: g('sign in with a wallet', 1, s => s.wallet ? 1 : 0) },
+  { id: 'ice', name: 'ice', stops: ['#2b5bff', '#46c8ff', '#f0fdff'], goal: g('tap 100 times', 100, s => s.stats.bets) },
   { id: 'rainbow', name: 'rainbow', stops: ['#ff5c80', '#ffc93c', '#3dffa5', '#46c8ff', '#b07bff'], goal: g('pop a 50x or higher', 50, s => s.stats.best) },
   { id: 'gold', name: 'gold', stops: ['#a85c00', '#ffc93c', '#fffbe0'], goal: g('500 season points', 500, s => s.season.hits.reduce((a, b) => a + b, 0)) },
 ]

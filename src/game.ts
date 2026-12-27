@@ -1,10 +1,10 @@
 import { setBlend, MARKET, WAVES, chance, ladder, payOne, payString, touch, EDGE_STRING, MIN_X, tidy } from './odds'
 import { Field, SPAN, type Bubble } from './field'
 import { LiveFeed, SimFeed, rng, type Coin, type Feed } from './feed'
-import { me, save, today, week, keepBest, points, cents, floorCents } from './store'
+import { me, save, today, week, keepBest, points, pays, SOL } from './store'
 import { SKINS } from './looks'
 
-/** The private preview runs in a closed frame: no exchanges, no wallets, no downloads. */
+/** The private preview runs in a closed frame: no exchanges, no downloads. */
 export const PREVIEW = !!import.meta.env.VITE_PREVIEW
 export const now = () => performance.now() / 1000
 export const LOCK = 1.2          // a bubble closes this long before the line reaches it
@@ -15,7 +15,7 @@ export interface Ticket { id: number; who: Who; legs: Bubble[]; hit: number; x: 
 export type Mode = 'live' | 'dive'
 type Ev = { pop: [Bubble, Ticket | null, boolean]; won: [Ticket, number]; lost: [Ticket]; placed: [Ticket]; cashed: [Ticket, number]; voided: [number]; live: []; state: []; dive: [number] ; near: [Ticket] }
 
-const move = (n: number) => { me.coins = cents(me.coins + n); me.day.net = cents(me.day.net + n) }
+const move = (n: number) => { me.coins += n; me.day.net += n }
 export class Bus { private m = new Map<string, Function[]>(); on<K extends keyof Ev>(k: K, f: (...a: Ev[K]) => void) { this.m.set(k, [...(this.m.get(k) ?? []), f]) } emit<K extends keyof Ev>(k: K, ...a: Ev[K]) { for (const f of this.m.get(k) ?? []) f(...a) } }
 export const bus = new Bus()
 
@@ -41,7 +41,7 @@ export class Game {
   }
   get you(): Who { return { id: 'you', name: me.name, skin: me.skin, bot: false } }
   private reset(feed: Feed, seed: number) {
-    this.feed?.stop(); this.refundOpen(); this.feed = feed; setBlend(feed.live ? MARKET : WAVES); this.field = new Field(seed, now()); this.line = []; this.price = 0; this.u = 0; this.tickets = []; this.began = now(); this.combo = 0; this.last = 0
+    this.feed?.stop(); this.refundOpen(); this.feed = feed; setBlend(feed.live ? MARKET[me.coin] : WAVES); this.field = new Field(seed, now()); this.line = []; this.price = 0; this.u = 0; this.tickets = []; this.began = now(); this.combo = 0; this.last = 0
     this.bots.forEach(b => b.next = now() + 3 + Math.random() * 8); bus.emit('state')
   }
   live(coin: Coin) { this.dropSpare(); this.mode = 'live'; me.coin = coin; save(); this.reset(PREVIEW ? new SimFeed(coin, Math.random() * 1e9 | 0) : new LiveFeed(coin), Math.random() * 1e9 | 0) }
@@ -90,19 +90,20 @@ export class Game {
     this.line.push([t, p]); if (this.line.length > 9000) this.line.splice(0, 3000)
     if (this.view.until) this.field.fill(t, Math.max(this.view.until, t + 14), p, this.view.lo, this.view.hi, this.u)
     if (was) this.settle(was[0], was[1], t, p)
-    if (t - this.quoted > 0.2) { this.quoted = t; this.quote(t, p) }
+    if (t - this.quoted > 0.2) { this.quoted = t; this.quote(t) }
     this.runBots(t)
     if (this.mode === 'dive' && (t > this.dive.ends || !this.dive.left) && !this.tickets.some(k => k.state === 'open' && !k.who.bot)) this.endDive()
   }
-  private quote(t: number, p: number) {
-    const vol = this.feed.vol()
+  private quote(t: number) {
+    const [p, vol] = this.feed.aim()
     for (const b of this.field.all()) if (!b.gone && b.t - b.rt - t > 0) { b.chance = chance(b, t, p, vol); b.x = payOne(b.chance) }
     for (const k of this.tickets) if (k.state === 'open' && !k.who.bot && k.legs.length > 1 && k.hit > 0) {
-      k.cash = floorCents(k.stake * k.x * ladder(k.legs.slice(k.hit), t, p, vol) * (1 - EDGE_STRING)); k.cashAt = t
+      k.cash = pays(k.stake, k.x * ladder(k.legs.slice(k.hit), t, p, vol) * (1 - EDGE_STRING)); k.cashAt = t
     }
   }
   open(b: Bubble, t = now()) { return this.ok && !b.gone && b.x >= MIN_X && b.t - b.rt - t > LOCK && (this.mode === 'live' || b.t + b.rt < this.dive.ends) }
-  price4(legs: Bubble[]) { return legs.length === 1 ? legs[0].x : payString(ladder(legs, now(), this.price, this.feed.vol())) }
+  /** Always worked out fresh, so a multiplier that is a moment old can't be picked off. */
+  price4(legs: Bubble[]) { const t = now(), [p, vol] = this.feed.aim(); return legs.length === 1 ? payOne(chance(legs[0], t, p, vol)) : payString(ladder(legs, t, p, vol)) }
   /** Why a bet can't be placed, or an empty string. */
   why(stake: number) {
     if (this.mode === 'dive') return this.dive.left > 0 ? '' : 'no taps left in this dive'
@@ -141,7 +142,7 @@ export class Game {
       k.hit++; if (k.who.bot) crowd = true; else mine = k
       if (k.hit < k.legs.length) continue
       k.state = 'won'; k.at = b.at
-      const pay = floorCents(k.stake * k.x)
+      const pay = pays(k.stake, k.x)
       if (k.who.bot) { const bot = this.bots.find(x => x.id === k.who.id)!; if (this.mode === 'live') keepBest(bot.score, k.x) }
       else {
         const s = me.stats; s.pops += k.legs.length; s.streak++; s.bestStreak = Math.max(s.bestStreak, s.streak); s.best = Math.max(s.best, k.x)
@@ -169,7 +170,7 @@ export class Game {
       b.next = t + 4 + Math.random() * 16
       const c = [...this.field.all()].filter(q => this.open(q, t) && q.x > 1.3 && q.x < 6 + b.nerve * 90 && q.t - t < 14 && q.p > this.view.lo && q.p < this.view.hi)
       const pick = c[Math.floor(this.r() * c.length)]; if (!pick) continue
-      this.tickets.push({ id: this.n++, who: b, legs: [pick], hit: 0, x: pick.x, stake: [10, 25, 50, 100][Math.floor(Math.random() * 4)], state: 'open', at: t, cash: 0, cashAt: 0, mode: 'live' })
+      this.tickets.push({ id: this.n++, who: b, legs: [pick], hit: 0, x: pick.x, stake: [1, 2, 5][Math.floor(Math.random() * 3)] * SOL / 1000, state: 'open', at: t, cash: 0, cashAt: 0, mode: 'live' })
     }
   }
   table() {
