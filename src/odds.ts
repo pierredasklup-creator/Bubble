@@ -8,8 +8,8 @@
  */
 export interface Shape { t: number; p: number; rt: number; rp: number } // centre + radii, time in seconds
 
-export const EDGE_ONE = 0.04    // the house keeps 4% on a single bubble
-export const EDGE_STRING = 0.06 // and 6% on a string
+export const EDGE_ONE = 0.06    // the house keeps 6% on a single bubble
+export const EDGE_STRING = 0.08 // and 8% on a string
 export const EDGE_FAR = 0.08    // plus up to 8% more on long shots, because rare things are the hardest to measure
 /** 0 up to 5x, growing to 1 at 100x. */
 const far = (p: number) => Math.min(1, Math.max(0, Math.log(1 / Math.max(p, 1e-9) / 5) / Math.log(20)))
@@ -145,7 +145,9 @@ export function ladder(list: Shape[], now: number, price: number, vol: number): 
   return Math.min(1, total)
 }
 
-export const payOne = (p: number) => tidy(Math.min(MAX_ONE, (1 - EDGE_ONE - EDGE_FAR * far(p)) / Math.max(p, 1e-9)))
+/** On recorded prices, bubbles right next to the line pop more often than the model says (about 60% where it says 54%). */
+const close = (p: number) => Math.min(0.99, p + 0.35 * Math.max(0, p - 0.35))
+export const payOne = (p: number) => tidy(Math.min(MAX_ONE, (1 - EDGE_ONE - EDGE_FAR * far(p)) / Math.max(close(p), 1e-9)))
 export const payString = (p: number) => tidy(Math.min(MAX_STRING, (1 - EDGE_STRING - EDGE_FAR * far(p)) / Math.max(p, 1e-9)))
 
 /** Round down to something you can read. Always down, so what you see is what you get. */

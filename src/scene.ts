@@ -35,7 +35,7 @@ export class Scene {
   get mid() { return this.inset.t + (this.h - this.inset.t - this.inset.b) / 2 }
   at(x: number, y: number, slack = 6): Bubble | null {
     const n = now(); let best: Bubble | null = null, d = 1e9
-    for (const b of this.g.field.all()) { if (b.gone) continue; const e = Math.hypot((x - this.X(b.t, n)) / (b.r * this.z + slack), (y - this.Y(b.p)) / (b.rp / this.camU * this.z + slack)); if (e < 1 && e < d) { d = e; best = b } }
+    for (const b of this.g.field.all()) { if (b.gone || b.asleep) continue; const e = Math.hypot((x - this.X(b.t, n)) / (b.r * this.z + slack), (y - this.Y(b.p)) / (b.rp / this.camU * this.z + slack)); if (e < 1 && e < d) { d = e; best = b } }
     return best
   }
   private joyful = () => me.calm || still.matches
@@ -80,7 +80,7 @@ export class Scene {
       let alpha = 1, sc = 1; const t0 = b.t - b.rt - n
       if (b.gone === 2) { const a = n - b.at; alpha = Math.max(0, .42 - a * .16); y -= a * a * 5 }
       else if (!g.open(b, n) && !b.mine) alpha = b.x && b.x < 1.05 ? .5 : .55
-      const edge = Math.min(1, Math.max(0, (this.w + 30 - x) / 120)); alpha *= edge; if (alpha <= .01) continue
+      const edge = Math.min(1, Math.max(0, (this.w + 30 - x) / 120)); alpha *= edge; const up = b.asleep ? 0 : 1; b.show = b.show < 0 && b.x ? up : b.show + (up - b.show) * Math.min(1, dt * 4); alpha *= Math.max(0, b.show); if (alpha <= .01) continue
       const sel = this.picked.includes(b), hv = this.hover === b && !b.gone && g.open(b, n); b.hot += (((sel ? 1 : hv ? .55 : 0)) - b.hot) * Math.min(1, dt * 14); sc += b.hot * .07
       if (b.mine && !b.gone) { const d = Math.abs(y - y0) / 80; if (t0 < 2.2) { danger = Math.max(danger, 1 - Math.min(1, d * .6)); sc += Math.sin(n * 14) * .02 } }
       if (b.mine && !b.gone && b.t < nearD) { nearD = b.t; near = b }

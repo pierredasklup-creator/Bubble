@@ -1,9 +1,11 @@
 import type { Shape } from './odds'
 /** An endless sea of bubbles. Each spot is decided by a seed, so everybody with the same seed sees the same sea. */
+/** Zoom: how many pixels a typical one-second move covers. Higher means smaller bubbles in price, so fewer pops and fewer long shots. */
+export const PX_PER_ROOT = 38
 export const PPS = 30, CELL = 100, SPAN = CELL / PPS
 export interface Bubble extends Shape {
   id: string; col: number; row: number; r: number; u: number; seed: number
-  x: number; chance: number; gone: 0 | 1 | 2; at: number; mine: boolean; hot: number; born: number
+  x: number; chance: number; gone: 0 | 1 | 2; at: number; mine: boolean; hot: number; born: number; /** a long shot we leave out, unless the price comes closer */ asleep: boolean; show: number
 }
 interface Col { base: number; u: number; rows: Map<number, Bubble | null> }
 const hash = (a: number, b: number, c: number, d: number) => {
@@ -36,12 +38,12 @@ export class Field {
   private make(c: number, row: number, col: Col, now: number): Bubble | null {
     const h = (n: number) => hash(this.seed, c, row, n)
     if (h(0) < 0.13) return null
-    const size = h(1), r = size < 0.3 ? 27 + h(2) * 5 : size < 0.8 ? 33 + h(2) * 7 : 42 + h(2) * 6
+    const size = h(1), r = size < 0.35 ? 22 + h(2) * 4 : size < 0.85 ? 26 + h(2) * 6 : 33 + h(2) * 5
     const jx = (h(3) - 0.5) * 2 * (CELL / 2 - r - 1), jy = (h(4) - 0.5) * 2 * (CELL / 2 - r - 1)
     return {
       id: `${c}:${row}`, col: c, row, r, u: col.u, seed: h(5), born: now, hot: 0,
       t: this.t0 + (c * CELL + CELL / 2 + jx) / PPS, p: col.base + (row * CELL + CELL / 2 + jy) * col.u, rt: r / PPS, rp: r * col.u,
-      x: 0, chance: 0, gone: 0, at: 0, mine: false,
+      x: 0, chance: 0, gone: 0, at: 0, mine: false, asleep: false, show: -1,
     }
   }
   *all(): Generator<Bubble> { for (const c of this.cols.values()) for (const b of c.rows.values()) if (b) yield b }

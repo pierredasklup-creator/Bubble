@@ -1,5 +1,5 @@
 import { setBlend, MARKET, WAVES, chance, ladder, payOne, payString, touch, EDGE_STRING, MIN_X, tidy } from './odds'
-import { Field, SPAN, type Bubble } from './field'
+import { Field, SPAN, PX_PER_ROOT, type Bubble } from './field'
 import { LiveFeed, SimFeed, rng, type Coin, type Feed } from './feed'
 import { me, save, today, week, keepBest, points, pays, SOL } from './store'
 import { SKINS } from './looks'
@@ -8,7 +8,7 @@ import { SKINS } from './looks'
 export const PREVIEW = !!import.meta.env.VITE_PREVIEW
 export const now = () => performance.now() / 1000
 export const LOCK = 1.2          // a bubble closes this long before the line reaches it
-export const PX_PER_ROOT = 30    // zoom: typical move in one second, in pixels
+const FAR_X = 40, FAR_KEEP = 0.25 // of the bubbles above 40x, only one in four is there
 export const DIVE_SECS = 75, DIVE_TAPS = 12
 export interface Who { id: string; name: string; skin: string; bot: boolean }
 export interface Ticket { id: number; who: Who; legs: Bubble[]; hit: number; x: number; stake: number; state: 'open' | 'won' | 'lost' | 'cashed' | 'void'; at: number; cash: number; cashAt: number; line?: [number, number][]; mode: Mode }
@@ -96,12 +96,17 @@ export class Game {
   }
   private quote(t: number) {
     const [p, vol] = this.feed.aim()
-    for (const b of this.field.all()) if (!b.gone && b.t - b.rt - t > 0) { b.chance = chance(b, t, p, vol); b.x = payOne(b.chance) }
+    const taken = new Set(this.tickets.flatMap(k => k.state === 'open' ? k.legs : []))
+    for (const b of this.field.all()) if (!b.gone && b.t - b.rt - t > 0) { b.chance = chance(b, t, p, vol); b.x = payOne(b.chance)
+      if (this.mode !== 'live' || b.seed < FAR_KEEP) continue // the daily dive stays whole, so it is the same for everybody
+      if (b.asleep) b.asleep = b.x > FAR_X * 0.85
+      else if (b.x >= FAR_X && !b.mine && b.hot < 0.1 && !taken.has(b)) b.asleep = true // never one that somebody bet on or is pointing at
+    }
     for (const k of this.tickets) if (k.state === 'open' && !k.who.bot && k.legs.length > 1 && k.hit > 0) {
       k.cash = pays(k.stake, k.x * ladder(k.legs.slice(k.hit), t, p, vol) * (1 - EDGE_STRING)); k.cashAt = t
     }
   }
-  open(b: Bubble, t = now()) { return this.ok && !b.gone && b.x >= MIN_X && b.t - b.rt - t > LOCK && (this.mode === 'live' || b.t + b.rt < this.dive.ends) }
+  open(b: Bubble, t = now()) { return this.ok && !b.gone && !b.asleep && b.x >= MIN_X && b.t - b.rt - t > LOCK && (this.mode === 'live' || b.t + b.rt < this.dive.ends) }
   /** Always worked out fresh, so a multiplier that is a moment old can't be picked off. */
   price4(legs: Bubble[]) { const t = now(), [p, vol] = this.feed.aim(); return legs.length === 1 ? payOne(chance(legs[0], t, p, vol)) : payString(ladder(legs, t, p, vol)) }
   /** Why a bet can't be placed, or an empty string. */
@@ -130,7 +135,7 @@ export class Game {
     for (const b of this.field.all()) {
       if (b.gone || b.t - b.rt > t1) continue
       const a = b.t + b.rt < t0 ? -1 : touch(b, t0, p0, t1, p1)
-      if (a >= 0) { b.gone = 1; b.at = t0 + (t1 - t0) * a; this.popped(b) }
+      if (a >= 0) { b.gone = 1; b.at = t0 + (t1 - t0) * a; if (!b.asleep) this.popped(b) }
       else if (b.t + b.rt < t1) { b.gone = 2; b.at = t1; this.missed(b) }
     }
     if (this.tickets.length > 60) this.tickets = this.tickets.filter(k => k.state === 'open' || t1 - k.at < 20)
