@@ -8,13 +8,12 @@
  */
 export interface Shape { t: number; p: number; rt: number; rp: number } // centre + radii, time in seconds
 
-export const EDGE_ONE = 0.06    // the house keeps 6% on a single bubble
-export const EDGE_STRING = 0.08 // and 8% on a string
+export const EDGE_ONE = 0.08    // the house keeps 8% on a single bubble
+export const EDGE_STRING = 0.1  // and 10% on a string
 export const EDGE_FAR = 0.08    // plus up to 8% more on long shots, because rare things are the hardest to measure
 /** 0 up to 5x, growing to 1 at 100x. */
 const far = (p: number) => Math.min(1, Math.max(0, Math.log(1 / Math.max(p, 1e-9) / 5) / Math.log(20)))
-export const MAX_ONE = 1000
-export const MAX_STRING = 5000
+export const MAX_X = 200        // nothing pays more than this, bubble or string
 export const MIN_X = 1.05
 
 /**
@@ -145,10 +144,12 @@ export function ladder(list: Shape[], now: number, price: number, vol: number): 
   return Math.min(1, total)
 }
 
-/** On recorded prices, bubbles right next to the line pop more often than the model says (about 60% where it says 54%). */
-const close = (p: number) => Math.min(0.99, p + 0.35 * Math.max(0, p - 0.35))
-export const payOne = (p: number) => tidy(Math.min(MAX_ONE, (1 - EDGE_ONE - EDGE_FAR * far(p)) / Math.max(close(p), 1e-9)))
-export const payString = (p: number) => tidy(Math.min(MAX_STRING, (1 - EDGE_STRING - EDGE_FAR * far(p)) / Math.max(p, 1e-9)))
+/** On recorded prices, bubbles right next to the line pop more often than the model says (up to 68% where it says 54%). */
+const close = (p: number) => Math.min(0.99, p + Math.min(0.16, 0.7 * Math.max(0, p - 0.35)))
+/** The same correction for a string: how much more often its bubbles pop than the model says. */
+export const nearby = (each: number[]) => each.reduce((a, p) => a * close(p) / Math.max(p, 1e-9), 1)
+export const payOne = (p: number) => tidy(Math.min(MAX_X, (1 - EDGE_ONE - EDGE_FAR * far(p)) / Math.max(close(p), 1e-9)))
+export const payString = (p: number, near = 1) => tidy(Math.min(MAX_X, (1 - EDGE_STRING - EDGE_FAR * far(p)) / Math.min(0.99, Math.max(p * near, 1e-9))))
 
 /** Round down to something you can read. Always down, so what you see is what you get. */
 export const tidy = (x: number) => x >= 100 ? Math.floor(x) : x >= 10 ? Math.floor(x * 10) / 10 : Math.floor(x * 100) / 100

@@ -2,7 +2,7 @@
 // usage: node --experimental-strip-types test/replay.ts prices.jsonl
 import { readFileSync } from 'node:fs'
 import { Blender, Speed, SMOOTH, rng } from '../src/feed.ts'
-import { chance, touch, payOne, MARKET, aimed, setBlend, type Shape, type Blend } from '../src/odds.ts'
+import { chance, touch, payOne, payString, nearby, ladder, MARKET, aimed, setBlend, type Shape, type Blend } from '../src/odds.ts'
 import { PX_PER_ROOT } from '../src/field.ts'
 const rows = readFileSync(process.argv[2], 'utf8').trim().split('\n').map(l => JSON.parse(l)).filter(r => r[1] !== 'open' && r[1] !== 'close')
 const DT = 0.05
@@ -21,14 +21,25 @@ for (const [coin, rel] of [['SOL', 4e-5], ['BTC', 2.5e-5]] as const) {
   for (const [name, blend, lead] of tries) {
     setBlend(blend); const r = rng(7), bins: Record<string, [number, number, number, number]> = {}, peek = [0, 0]
     for (let k = 1200; k < line.length - 25 / DT; k += 10) for (let q = 0; q < 6; q++) {
-      const u = vol[k] / PX_PER_ROOT, rad = 22 + r() * 16, wait = 2 + r() * 20, now = k * DT
+      const u = vol[k] / PX_PER_ROOT, rad = 22 + r() * 18, wait = 2 + r() * 20, now = k * DT
       const b: Shape = { t: now + wait + rad / 30, p: line[k] + (r() - 0.5) * 600 * u, rt: rad / 30, rp: rad * u }
       const gap = lead0(raw[k] - line[k], vol[k]), at = lead ? aimed(line[k], raw[k], vol[k]) : [line[k], vol[k]], c = chance(b, now, at[0], at[1]), x = payOne(c); if (x < 1.05) continue
       let hit = false
       for (let j = Math.floor((b.t - b.rt) / DT); j * DT < b.t + b.rt && j + 1 < line.length; j++) if (touch(b, j * DT, line[j], (j + 1) * DT, line[j + 1]) >= 0) { hit = true; break }
-      const g = x < 2 ? 'under 2x' : x < 5 ? '2-5x' : x < 15 ? '5-15x' : x < 60 ? '15-60x' : 'over 60x'
+      const g = x < 1.5 ? 'a under 1.5x' : x < 2 ? 'b 1.5-2x' : x < 3 ? 'c 2-3x' : x < 5 ? 'd 3-5x' : x < 10 ? 'e 5-10x' : x < 20 ? 'f 10-20x' : x < 40 ? 'g 20-40x' : 'h over 40x'
       const z = bins[g] ??= [0, 0, 0, 0]; z[3] += hit ? x : 0; z[0]++; z[1] += c; z[2] += hit ? 1 : 0; if (gap && Math.sign(b.p - line[k]) === gap && wait < 6) { peek[0]++; if (hit) peek[1] += Math.min(60, x) }
     }
-    console.log(' ', name.padEnd(8), Object.entries(bins).sort().map(([g, [n, e, h, w]]) => `${g}: said ${(e / n * 100).toFixed(1)}% was ${(h / n * 100).toFixed(1)}%, returns ${(w / n * 100).toFixed(0)}%`).join(' | '), `\n           watching an exchange and only tapping where it already went returns (wins counted up to 60x) ${(peek[1] / peek[0] * 100).toFixed(0)}% (${peek[0]} taps)`)
+    console.log(' ', name.padEnd(8), Object.entries(bins).sort().map(([g, [n, e, h, w]]) => `${g.slice(2)}: said ${(e / n * 100).toFixed(1)}% was ${(h / n * 100).toFixed(1)}%, returns ${(w / n * 100).toFixed(0)}%`).join(' | '), `\n           watching an exchange and only tapping where it already went returns (wins counted up to 60x) ${(peek[1] / peek[0] * 100).toFixed(0)}% (${peek[0]} taps)`)
+    if (!lead) continue
+    // strings of two bubbles close to the line, the ones that pop most
+    let n = 0, back = 0, won = 0
+    for (let k = 1200; k < line.length - 25 / DT; k += Math.ceil(line.length / 900)) {
+      const u = vol[k] / PX_PER_ROOT, now = k * DT, at = aimed(line[k], raw[k], vol[k])
+      const legs: Shape[] = [3, 7].map(w => { const rad = 32 + r() * 8; return { t: now + w + r() + rad / 30, p: line[k] + (r() - 0.5) * 90 * u, rt: rad / 30, rp: rad * u } })
+      const x = payString(ladder(legs, now, at[0], at[1]), nearby(legs.map(b => chance(b, now, at[0], at[1])))); if (x < 1.05) continue
+      const all = legs.every(b => { for (let j = Math.floor((b.t - b.rt) / DT); j * DT < b.t + b.rt && j + 1 < line.length; j++) if (touch(b, j * DT, line[j], (j + 1) * DT, line[j + 1]) >= 0) return true; return false })
+      n++; if (all) { won++; back += x }
+    }
+    console.log(`           strings of two close to the line: ${(won / n * 100).toFixed(0)}% popped, returns ${(back / n * 100).toFixed(0)}% (${n} strings)`)
   }
 }

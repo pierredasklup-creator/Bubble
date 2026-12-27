@@ -2,7 +2,7 @@ import type { Shape } from './odds'
 /** An endless sea of bubbles. Each spot is decided by a seed, so everybody with the same seed sees the same sea. */
 /** Zoom: how many pixels a typical one-second move covers. Higher means smaller bubbles in price, so fewer pops and fewer long shots. */
 export const PX_PER_ROOT = 38
-export const PPS = 30, CELL = 100, SPAN = CELL / PPS
+export const PPS = 30, CELL = 84, SPAN = CELL / PPS
 export interface Bubble extends Shape {
   id: string; col: number; row: number; r: number; u: number; seed: number
   x: number; chance: number; gone: 0 | 1 | 2; at: number; mine: boolean; hot: number; born: number; /** a long shot we leave out, unless the price comes closer */ asleep: boolean; show: number
@@ -31,14 +31,16 @@ export class Field {
         this.cols.set(c, col = { base, u, rows: new Map() })
       }
       const step = col.u * CELL, a = Math.floor((lo - col.base) / step) - 1, b = Math.min(a + 40, Math.ceil((hi - col.base) / step) + 1)
-      for (let r = a; r <= b; r++) if (!col.rows.has(r)) col.rows.set(r, this.make(c, r, col, now))
+      for (let r = a; r <= b; r++) if (!col.rows.has(r)) col.rows.set(r, this.make(c, r, col, now, price))
     }
     for (const c of this.cols.keys()) if (c < from - 8) this.cols.delete(c)
   }
-  private make(c: number, row: number, col: Col, now: number): Bubble | null {
+  private make(c: number, row: number, col: Col, now: number, price: number): Bubble | null {
     const h = (n: number) => hash(this.seed, c, row, n)
     if (h(0) < 0.13) return null
-    const size = h(1), r = size < 0.35 ? 22 + h(2) * 4 : size < 0.85 ? 26 + h(2) * 6 : 33 + h(2) * 5
+    // big ones close to the price, small ones far out: plenty of low multipliers, fewer high ones
+    const away = this.anchor ? h(1) * 5 : Math.abs(col.base + (row + 0.5) * CELL * col.u - price) / (CELL * col.u) + h(1) - 0.5
+    const r = away < 1.6 ? 34 + h(2) * 6 : away < 2.7 ? 28 + h(2) * 6 : 22 + h(2) * 5
     const jx = (h(3) - 0.5) * 2 * (CELL / 2 - r - 1), jy = (h(4) - 0.5) * 2 * (CELL / 2 - r - 1)
     return {
       id: `${c}:${row}`, col: c, row, r, u: col.u, seed: h(5), born: now, hot: 0,

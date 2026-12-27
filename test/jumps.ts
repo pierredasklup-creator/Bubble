@@ -12,7 +12,7 @@ for (const smart of [false, true]) {
   for (let k = 1800; k < L.length - 450; k += 2) {
     const [l, v, s] = L[k], gap = v - l; if (Math.abs(gap) < 0.1 * s) continue; moments.add(Math.floor(k / 100))
     for (let q = 0; q < 6; q++) {
-      const u = s / PX_PER_ROOT, rad = 22 + r() * 16, now = k * DT, b: Shape = { t: now + 1.2 + r() * 6 + rad / 30, p: l + Math.sign(gap) * r() * 320 * u, rt: rad / 30, rp: rad * u }
+      const u = s / PX_PER_ROOT, rad = 22 + r() * 18, now = k * DT, b: Shape = { t: now + 1.2 + r() * 6 + rad / 30, p: l + Math.sign(gap) * r() * 320 * u, rt: rad / 30, rp: rad * u }
       const [p, w] = smart ? aimed(l, v, s) : [l, s], x = payOne(chance(b, now, p, w)); if (x < 1.05) continue; n++
       for (let j = Math.floor((b.t - b.rt) / DT); j * DT < b.t + b.rt; j++) if (touch(b, j * DT, L[j][0], (j + 1) * DT, L[j + 1][0]) >= 0) { back += Math.min(60, x); break } // capped, so one lucky giant does not decide the result
     }

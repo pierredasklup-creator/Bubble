@@ -4,7 +4,7 @@ import { Game, now, bus, type Ticket } from './game'
 import { me, sol } from './store'
 import { skin, trail, type Skin } from './looks'
 import { drawPin, pinPic } from './pin'
-import { showX } from './odds'
+import { showX, MAX_X } from './odds'
 import * as sfx from './sound'
 
 interface Bit { x: number; y: number; vx: number; vy: number; born: number; life: number; size: number; color: string; kind: string; spin: number }
@@ -84,7 +84,7 @@ export class Scene {
       const sel = this.picked.includes(b), hv = this.hover === b && !b.gone && g.open(b, n); b.hot += (((sel ? 1 : hv ? .55 : 0)) - b.hot) * Math.min(1, dt * 14); sc += b.hot * .07
       if (b.mine && !b.gone) { const d = Math.abs(y - y0) / 80; if (t0 < 2.2) { danger = Math.max(danger, 1 - Math.min(1, d * .6)); sc += Math.sin(n * 14) * .02 } }
       if (b.mine && !b.gone && b.t < nearD) { nearD = b.t; near = b }
-      if (!b.mine && b.x >= 1000) alpha *= .42 // out of reach for now
+      if (!b.mine && b.x >= MAX_X) alpha *= .42 // out of reach for now
       const i = tier(b.x || 2); orbs.push({ x: x + sx, y: y + sy, rx: rx * sc, ry: ry * sc, hue: HUE[i], alpha: alpha * (b.mine || sel || b.hot > .1 ? 1 : [.72, .84, .95, 1, 1][i]), fill: b.gone ? 0 : b.mine ? .60 : sel ? .60 * b.hot : 0, seed: b.seed, glow: (b.mine && !b.gone ? .8 : 0) + b.hot * .7 + (i >= 3 && !b.gone ? .22 : 0) })
       if (!b.gone) labels.push([b, x + sx, y + sy, alpha])
     }
